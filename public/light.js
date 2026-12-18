@@ -172,23 +172,29 @@ void main(){
 
 // Dome offsets follow the skin normal. Their own shading normals are stored
 // in a triangle-relative frame so they rotate with each digit and the wrist.
-export const padVS=pre+view+samples+`
+const padFrame=pre+view+samples+`
 layout(location=0) in vec3 ids;
 layout(location=1) in vec2 weights;
 layout(location=2) in float height;
 layout(location=3) in vec4 relief;
 layout(location=4) in vec4 pattern;
+void padAnchor(out vec3 p,out vec3 n,out vec3 dome){
+  ivec3 j=ivec3(ids);
+  vec3 w=vec3(weights,1.-weights.x-weights.y);
+  vec3 a=pos(j.x), b=pos(j.y);
+  p=a*w.x+b*w.y+pos(j.z)*w.z;
+  n=normalize(normalAt(j.x)*w.x+normalAt(j.y)*w.y+normalAt(j.z)*w.z);
+  vec3 side=normalize(cross(n,b-a)+vec3(1e-9));
+  dome=mat3(cross(side,n),side,n)*relief.xyz;
+}
+`
+export const padVS=padFrame+`
 out vec3 world, nrm;
 out vec4 skin;
 out float crease;
 void main(){
-  ivec3 j=ivec3(ids);
-  vec3 w=vec3(weights,1.-weights.x-weights.y);
-  vec3 a=pos(j.x), b=pos(j.y);
-  vec3 p=a*w.x+b*w.y+pos(j.z)*w.z;
-  vec3 n=normalize(normalAt(j.x)*w.x+normalAt(j.y)*w.y+normalAt(j.z)*w.z);
-  vec3 side=normalize(cross(n,b-a)+vec3(1e-9));
-  nrm=mat3(cross(side,n),side,n)*relief.xyz;
+  vec3 p,n;
+  padAnchor(p,n,nrm);
   float press=influence(p);
   world=p+n*(height*.000001*(1.-.22*press)-.003*press);
   world.y=max(world.y,.0001);
@@ -206,20 +212,71 @@ float grain(vec2 p){
   q+=dot(q,q.yzx+19.19);
   return fract((q.x+q.y)*q.z)-.5;
 }
+float mottling(vec2 p){
+  vec2 f=fract(p), i=floor(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),
+             mix(grain(i+vec2(0,1)),grain(i+1.),f.x),f.y);
+}
 void main(){
   vec3 n=normalize(nrm), v=normalize(eye-world);
-  // Fine dry skin detail in pad coordinates. Fade under minification.
-  vec2 mm=skin.xy*(255./9.);
-  float pores=grain(floor(mm*6.))*(1.-smoothstep(.08,.3,length(fwidth(mm))));
-  float blush=sin(mm.y*1.4+sin(mm.x*1.9))*.006+.049*pores;
-  vec3 c=mix(vec3(1.,.746,.704),vec3(.91,.538,.552),.60*skin.z+.25*skin.w);
-  c+=blush;
+  // Pigmentation and pores stay attached to the pad as the wrist turns.
+  vec2 mm=skin.xy*(255./9.)+skin.w*31.;
+  float footprint=length(fwidth(mm));
+  float pigment=mottling(mm*.54)*(1.-smoothstep(.94,2.2,footprint))
+       +.48*mottling(mm*1.67)*(1.-smoothstep(.32,.8,footprint));
+  float pores=grain(floor(mm*6.))*(1.-smoothstep(.08,.35,footprint));
+  float rim=.78*skin.z*skin.z+.22*skin.w;
+  vec3 c=mix(vec3(.91,.745,.683),vec3(.755,.55,.514),rim);
+  c+=vec3(.052,.041,.03)*pigment+.042*pores;
   float shadow=visible(world);
   vec3 lit=illuminate(c,world,n,v,shadow,0.);
-  float soft=pow(max(0.,dot(n,normalize(v+light))),24.);
-  lit+=vec3(1.,.89,.83)*(.085+.036*pores)*soft*shadow;
-  lit*=1.-vec3(.19,.30,.28)*crease;
+  float soft=pow(max(0.,dot(n,normalize(v+light))),13.);
+  lit+=vec3(1.,.94,.87)*(.031+.03*pores)*soft*shadow;
+  lit*=1.-vec3(.18,.209,.215)*crease;
   pixel=vec4(lit,1.);
+}`
+
+// Short tufts emerge just outside each pad. The dome normal projected into
+// the plane of the foot points across its rim, even on the lobed main pad.
+export const fringeVS=padFrame+lightModel+`
+out vec4 tint;
+out vec2 sideT;
+void main(){
+  vec3 p,n,dome;
+  padAnchor(p,n,dome);
+  vec3 v=normalize(eye-p);
+  float facing=dot(v,n);
+  if(facing<-.2){gl_Position=vec4(3.,3.,3.,1.);return;}
+  vec3 across=normalize(dome-n*dot(n,dome));
+  vec3 along=cross(n,across);
+  // Seed by instance, never screen coordinates or elapsed time.
+  uvec4 h=uint(gl_InstanceID)*uvec4(173u,613u,997u,3571u)+uvec4(19,23,79,181);
+  h=(h^(h>>16))*0x7feb352du;
+  h=(h^(h>>15))*0x846ca68bu;
+  vec4 rnd=vec4(h^(h>>16))*(1./4294967296.);
+  float tuft=sin(dot(pattern.xy,vec2(29.,23.))+15.*pattern.w);
+  float touch=influence(p);
+  float t=float(gl_VertexID>>1)/3.;
+  float edge=float((gl_VertexID&1)*2-1);
+  float px=lens.w*dot(eye-p,front);
+  // Spread the roots into the toe clefts. Only the longest tips reach
+  // over the pad, so there is no uniform line of fuzz around the oval.
+  float spread=rnd.y*(2.65+.68*tuft);
+  vec3 root=across*(.15+spread)+along*(rnd.x-.5)*1.84;
+  vec3 sweep=along*(2.6*(rnd.z-.5)+1.57*tuft)-across*(.32+2.32*rnd.w+.21*spread);
+  float lift=(1.45+1.37*rnd.x+.36*tuft)*(1.-.57*touch);
+  vec3 dir=mix(sweep,stroke*2.6,.73*touch);
+  vec3 q=p+n*(-.003*touch-.00029)+.001*(root+dir*t+n*(lift*t*(1.86-.86*t)-.046*spread*spread));
+  vec3 lateral=normalize(cross(v,dir+n*lift*(1.86-1.72*t))+vec3(1e-7));
+  q+=lateral*edge*(.000049+.000034*rnd.z+.25*px)*(1.-.94*t);
+  q.y=max(.0001,q.y);
+  gl_Position=project(q);
+  sideT=vec2(edge,t);
+  vec3 cream=mix(vec3(.73,.625,.56),vec3(1.,.972,.928),.32+.56*t+.12*rnd.w);
+  float shade=texture(sun,lightSpace(p+n*.002)-vec3(0.,0.,.0031));
+  vec3 lit=illuminate(cream,q,n,v,shade,1.)*(.89+.18*rnd.y);
+  tint=vec4(lit,(.52+.32*rnd.z)*smoothstep(-.20,.19,facing));
 }`
 
 // Three indices and two barycentric weights attach each tapered ribbon to a

@@ -63,6 +63,7 @@ export async function createRenderer(canvas){
   const background=program(g,shader.quad,shader.room)
   const base=program(g,shader.baseVS,shader.baseFS)
   const pads=program(g,shader.padVS,shader.padFS)
+  const fringe=program(g,shader.fringeVS,shader.hairFS)
   const fur=program(g,shader.hairVS,shader.hairFS)
   const vibrissa=program(g,shader.whiskerVS,shader.whiskerFS)
   const [{instance},mesh,coat,oak,garden,folds,normals,lids,shoulders,paws]=await jobs
@@ -151,11 +152,21 @@ export async function createRenderer(canvas){
   const main=vao(new Uint8Array(mesh,8,20*vertices),20,[[3,g.SHORT,0],[2,g.UNSIGNED_SHORT,16,true]])
   g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer())
   g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(mesh,8+20*vertices,count),g.STATIC_DRAW)
-  const pawsVAO=vao(new Uint8Array(paws,8,20*padVertices),20,[
+  const padData=new Uint8Array(paws,8,20*padVertices)
+  const layout=[
     [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_SHORT,6,true],[1,g.SHORT,10],
-    [4,g.BYTE,12,true],[4,g.UNSIGNED_BYTE,16,true]])
+    [4,g.BYTE,12,true],[4,g.UNSIGNED_BYTE,16,true]]
+  const pawsVAO=vao(padData,20,layout)
   g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer())
   g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(paws,8+20*padVertices,padCount),g.STATIC_DRAW)
+  // Radius 255 is the outer ring baked by tools/paws.py. Reuse its skin
+  // anchors rather than spending the adaptive full-body budget on the feet.
+  const rim=[],tuftSize=20
+  for(let i=0;i<padData.length;i+=20){
+    if(padData[i+18]===255)rim.push(...padData.subarray(i,i+20))
+  }
+  const down=vao(new Uint8Array(rim),20,layout,tuftSize)
+  const downCount=tuftSize*rim.length/20
   const fibres=vao(new Uint8Array(heap,wasm.fibres(),areaLimit*16),16,[
     [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_BYTE,6,true],[2,g.UNSIGNED_SHORT,8,true],[4,g.UNSIGNED_BYTE,12,true]],1)
   const lines=whiskers()
@@ -282,6 +293,11 @@ export async function createRenderer(canvas){
     g.drawArraysInstanced(g.TRIANGLE_STRIP,0,6,strands)
     if(aa)g.disable(g.SAMPLE_ALPHA_TO_COVERAGE)
     g.enable(g.BLEND)
+    g.bindVertexArray(down)
+    fringe(u)
+    g.depthMask(false)
+    g.drawArraysInstanced(g.TRIANGLE_STRIP,0,8,downCount)
+    g.depthMask(true)
     g.bindVertexArray(whisker)
     vibrissa(u)
     g.drawArraysInstanced(g.TRIANGLE_STRIP,0,38,lines.length/10)

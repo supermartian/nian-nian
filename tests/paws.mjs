@@ -37,8 +37,13 @@ for(let i=0;i<n;i++){
   assert.ok(Math.abs(Math.hypot(...normal)-1)<.008)
   const foot=2*Number(x<0)+Number(z<0)
   const id=root(i),height=pads.readInt16LE(o+10)
-  const pad=surfaces.get(id)||{foot,low:Infinity,high:-Infinity}
+  const pad=surfaces.get(id)||{foot,low:Infinity,high:-Infinity,rim:0}
   assert.equal(foot,pad.foot)
+  // The fringe uses the outside ring and needs a nonzero tangent there.
+  if(pads[o+18]===255){
+    assert.ok(height<0&&Math.hypot(normal[0],normal[1])>.8)
+    pad.rim++
+  }
   pad.low=Math.min(pad.low,height)
   if(height>pad.high)Object.assign(pad,{x,y,z,high:height})
   surfaces.set(id,pad)
@@ -48,6 +53,7 @@ for(let j=0;j<4;j++){
   const parts=Array.from(surfaces.values()).filter(p=>p.foot===j)
   assert.equal(parts.length,j<2?7:5)
   assert.ok(parts.every(p=>p.low<0&&p.high>1800&&p.high<4000))
+  assert.ok(parts.every(p=>p.rim===(p.high>3000?90:24)))
   const sole=parts.filter(p=>p.y<15)
   assert.equal(sole.length,5)
   const main=sole.filter(p=>p.high>3000)

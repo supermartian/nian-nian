@@ -43,7 +43,7 @@
 
 ![WebGL 局部特写，左为前爪，右为后爪](preview/paws.webp)
 
-四只脚各有四枚趾垫和一块分叶的主垫。前爪内侧和腕后各多一枚小垫。形状参考[前后爪结构图](https://www.elleair.jp/kimiomoi/article/useful/203334/)和[白爪近照](https://www.livescience.com/animals/cats/why-do-cats-have-toe-beans)。黏黏的照片里看不清脚底，肉垫暂按浅粉色建模。
+四只脚各有四枚趾垫和一块分叶的主垫。前爪内侧和腕后各多一枚小垫。形状参考[前后爪结构图](https://www.elleair.jp/kimiomoi/article/useful/203334/)和[白爪近照](https://www.livescience.com/animals/cats/why-do-cats-have-toe-beans)。照片里看不清黏黏的脚底，肉垫取低饱和的暖肉色，保留细小的斑驳和哑光质感。趾缝里的短绒贴着垫缘，抚摸时会随手指倒伏。
 
 ## 本地运行
 
@@ -66,7 +66,7 @@ python3 -m http.server 8797 --bind 127.0.0.1 --directory public
 | 模型与姿态 | 基础网格有 60,327 个顶点、92,397 个三角面、30 根骨骼。[四肢和尾椎](public/pose.js)随姿态混合，[离线修正](tools/fold.py)让揣手时肩胛下降、腰腹展开。 |
 | 爪垫 | [曲面生成器](tools/paws.py)将 24 块肉垫的 10,104 个顶点按重心坐标绑定到脚掌。渲染时按距垫缘的距离控制毛根分布和接触阴影，触摸时垫面随脚掌下压。 |
 | 毛色 | ImageGen 生成[毛色样本](art/fur.png)、[脸部投影](art/face.png)和[闭眼毛纹](art/lids.png)。[烘焙程序](tools/coat.cpp)沿曲面毛流采样，在绑定空间定位斑纹，输出 4096 × 4096 的 WebP。 |
-| 毛发与触摸 | [C++ / Wasm SIMD](src/groom.cpp)混合骨矩阵、更新网格并检测触摸。[WebGL 2](public/renderer.js)按三角形面积分布毛根，绘制渐细的毛发，按触摸方向弯曲。桌面和触屏设备实时上限分别为 38 万和 24 万根，拍照时绘制 45 万根。 |
+| 毛发与触摸 | [C++ / Wasm SIMD](src/groom.cpp)混合骨矩阵、更新网格并检测触摸。[WebGL 2](public/renderer.js)按三角形面积分布毛根，绘制渐细的毛发。全身被毛在桌面和触屏设备的实时上限分别为 38 万和 24 万根，拍照时绘制 45 万根。另有 16,800 根[脚底短绒](public/light.js)沿垫缘分布，独立于全身毛发的动态采样。 |
 | 眼睛与胡须 | [眼睑](public/face.js)按两眼各自的轮廓遮挡角膜和高光。[自然眨眼](public/blink.js)合拢 105 毫秒、闭合 64 毫秒、睁开 188 毫秒。34 根胡须和眉须由贝塞尔曲线生成。 |
 
 ## 从源码重建
