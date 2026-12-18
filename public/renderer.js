@@ -52,19 +52,22 @@ export async function createRenderer(canvas){
   const jobs=Promise.all([
     binary('groom.wasm').then(bytes=>WebAssembly.instantiate(bytes)),
     binary('calico.skin'),picture('coat.webp'),picture('room.webp'),
-    binary('fold.bin'),binary('norm.bin'),picture('lids.webp'),binary('belly.bin')
+    binary('fold.bin'),binary('norm.bin'),picture('lids.webp'),binary('belly.bin'),binary('paws.bin')
   ])
   const visibility=program(g,shader.visibilityVS,shader.depth)
   const mask=program(g,shader.visibilityVS,shader.mask)
   const background=program(g,shader.quad,shader.room)
   const base=program(g,shader.baseVS,shader.baseFS)
+  const pads=program(g,shader.padVS,shader.padFS)
   const fur=program(g,shader.hairVS,shader.hairFS)
   const vibrissa=program(g,shader.whiskerVS,shader.whiskerFS)
-  const [{instance},mesh,coat,room,folds,normals,lids,shoulders]=await jobs
+  const [{instance},mesh,coat,room,folds,normals,lids,shoulders,paws]=await jobs
   const wasm=instance.exports, heap=wasm.memory.buffer
   const [vertices,count]=new Uint32Array(mesh,0,2)
+  const [padVertices,padCount]=new Uint32Array(paws,0,2)
+  const soleMap=8+20*padVertices+2*padCount
   const corrections=shoulders.byteLength/14
-  if(!Number.isInteger(corrections)||corrections>vertices||
+  if(!Number.isInteger(corrections)||corrections>vertices||paws.byteLength!==soleMap+512*128||
     mesh.byteLength!==8+20*vertices+2*count||[folds,normals].some(b=>b.byteLength!==6*vertices))
     throw Error('模型版本不匹配')
   new Uint8Array(heap,wasm.mesh()).set(new Uint8Array(mesh))
@@ -97,6 +100,8 @@ export async function createRenderer(canvas){
   }
   const ratio=room.width/room.height
   image(0,coat);image(1,room);image(7,lids)
+  texture(8,[512,128],g.R8)
+  g.texSubImage2D(tex,0,0,0,512,128,g.RED,g.UNSIGNED_BYTE,new Uint8Array(paws,soleMap))
   texture(2,[768,256],g.RGBA32F,g.NEAREST)
   texture(3,[256,256],g.RGBA32F,g.NEAREST)
   const rest=new Float32Array(256*256*4), packed=new Int16Array(mesh,8,vertices*10)
@@ -139,12 +144,17 @@ export async function createRenderer(canvas){
   const main=vao(new Uint8Array(mesh,8,20*vertices),20,[[3,g.SHORT,0],[2,g.UNSIGNED_SHORT,16,true]])
   g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer())
   g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(mesh,8+20*vertices,count),g.STATIC_DRAW)
+  const pawsVAO=vao(new Uint8Array(paws,8,20*padVertices),20,[
+    [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_SHORT,6,true],[1,g.SHORT,10],
+    [4,g.BYTE,12,true],[4,g.UNSIGNED_BYTE,16,true]])
+  g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer())
+  g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(paws,8+20*padVertices,padCount),g.STATIC_DRAW)
   const fibres=vao(new Uint8Array(heap,wasm.fibres(),areaLimit*16),16,[
     [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_BYTE,6,true],[2,g.UNSIGNED_SHORT,8,true],[4,g.UNSIGNED_BYTE,12,true]],1)
   const lines=whiskers()
   const whisker=vao(lines,40,[[3,g.FLOAT,0],[3,g.FLOAT,12],[3,g.FLOAT,24],[1,g.FLOAT,36]],1)
   const indexed=()=>g.drawElements(g.TRIANGLES,count,g.UNSIGNED_SHORT,0)
-  const u={coat:0,backdrop:1,samples:2,origins:3,sun:4,footprint:5,shade:6,lids:7,
+  const u={coat:0,backdrop:1,samples:2,origins:3,sun:4,footprint:5,shade:6,lids:7,soles:8,
     brush:[0,0,0,0],stroke:[0,-.8,0],uFaceFrame:new Float32Array(9)}
   const aa=g.getContextAttributes().antialias
   function pick(x,y){
@@ -201,9 +211,14 @@ export async function createRenderer(canvas){
     for(let i=0;i<3;i++)center[i]+=framing[1]*u.right[i]+framing[2]*u.up[i]
     const focus=nearest((zoom-1)*.73)
     const eyes=[.2163,.35355,.0842,1]
+    // Frame the face and the outstretched forepaw together when supine.
+    const paw=roll.side>0?[.134,.006,-.044,1]:[.125,.005,.043,1]
+    const foot=(roll.side>0?21:17)*16
+    const detail=back*(.5+.37*smooth(2.2,3.35,zoom))
     for(let k=0;k<3;k++){
       const point=sum(eyes,eyes.map((_,i)=>u.head[k+i*4]))
-      center[k]+=(point-center[k])*focus
+      const pad=sum(paw,paw.map((_,i)=>bones[foot+k+i*4]))
+      center[k]+=(point+(pad-point)*detail-center[k])*focus
     }
     const dolly=min(zoom,1.56), vf=slope*dolly/zoom
     u.eye=add(center,u.front,framing[0]/dolly)
@@ -242,6 +257,9 @@ export async function createRenderer(canvas){
     g.bindVertexArray(main)
     base(u)
     indexed()
+    g.bindVertexArray(pawsVAO)
+    pads(u)
+    g.drawElements(g.TRIANGLES,padCount,g.UNSIGNED_SHORT,0)
     g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA)
     if(aa)g.enable(g.SAMPLE_ALPHA_TO_COVERAGE)
     else g.enable(g.BLEND)

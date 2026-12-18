@@ -94,6 +94,29 @@ void main(){
 const lightModel = `
 uniform sampler2DShadow sun;
 uniform sampler2D coat;
+uniform sampler2D soles;
+float padDistance(vec3 p){
+  if(p.y>.053)return 8.;
+  vec3 mm=p*1000.;
+  bool fore=p.x>0.,left=p.z>0.;
+  if(mm.y>15.){
+    if(!fore)return 8.;
+    vec2 wrist=vec2(abs(mm.z)-43.,mm.y-42.);
+    vec2 dew=mm.xy-vec2(left?120.:128.,left?24.:25.);
+    if(mm.x<(left?104.:113.))return length(wrist*vec2(1.,.87))-5.4;
+    if(abs(mm.z)<26.)return length(dew*vec2(1.,.82))-3.1;
+    return 8.;
+  }
+  vec2 center=fore?(left?vec2(44,122):vec2(-44,130)):(left?vec2(57,-149):vec2(-57,-114));
+  vec2 tile=clamp((mm.zx-center)/64.+.5,.005,.995);
+  tile.x=(tile.x+(fore?0.:2.)+(left?0.:1.))*.25;
+  return (textureLod(soles,tile,0.).r*255.-128.)/16.;
+}
+vec3 pawFur(vec3 color,vec3 p,float dist){
+  float sole=1.-smoothstep(.009,.026,p.y);
+  vec3 white=mix(color,vec3(.98,.958,.933),.74*sole);
+  return white*(1.-vec3(.22,.285,.30)*(1.-smoothstep(-1.2,3.8,dist)));
+}
 float visible(vec3 p){
   vec3 q=lightSpace(p);
   q.z-=.0028;
@@ -137,11 +160,63 @@ uniform float shut;
 out vec4 pixel;
 void main(){
   vec3 n=normalize(nrm),v=normalize(eye-world);
-  vec3 c=texture(coat,uv,-.45).rgb;
+  vec3 c=pawFur(texture(coat,uv,-.45).rgb,rest,padDistance(rest));
   float shadow=visible(world);
   vec3 lit=illuminate(c,world,n,v,shadow,0.);
   if(rest.y>.275 && rest.x>.092)
     lit=face(rest,n,v,lit,shut,world,shadow);
+  pixel=vec4(lit,1.);
+}`
+
+// Dome offsets follow the skin normal. Their own shading normals are stored
+// in a triangle-relative frame so they rotate with each digit and the wrist.
+export const padVS=pre+view+samples+`
+layout(location=0) in vec3 ids;
+layout(location=1) in vec2 weights;
+layout(location=2) in float height;
+layout(location=3) in vec4 relief;
+layout(location=4) in vec4 pattern;
+out vec3 world, nrm;
+out vec4 skin;
+out float crease;
+void main(){
+  ivec3 j=ivec3(ids);
+  vec3 w=vec3(weights,1.-weights.x-weights.y);
+  vec3 a=pos(j.x), b=pos(j.y);
+  vec3 p=a*w.x+b*w.y+pos(j.z)*w.z;
+  vec3 n=normalize(normalAt(j.x)*w.x+normalAt(j.y)*w.y+normalAt(j.z)*w.z);
+  vec3 side=normalize(cross(n,b-a)+vec3(1e-9));
+  nrm=mat3(cross(side,n),side,n)*relief.xyz;
+  float press=influence(p);
+  world=p+n*(height*.000001*(1.-.22*press)-.003*press);
+  world.y=max(world.y,.0001);
+  gl_Position=project(world);
+  skin=pattern;
+  crease=relief.w;
+}`
+export const padFS=pre+view+lightModel+`
+in vec3 world, nrm;
+in vec4 skin;
+in float crease;
+out vec4 pixel;
+float grain(vec2 p){
+  vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+  q+=dot(q,q.yzx+19.19);
+  return fract((q.x+q.y)*q.z)-.5;
+}
+void main(){
+  vec3 n=normalize(nrm), v=normalize(eye-world);
+  // Fine dry skin detail in pad coordinates. Fade under minification.
+  vec2 mm=skin.xy*(255./9.);
+  float pores=grain(floor(mm*6.))*(1.-smoothstep(.08,.3,length(fwidth(mm))));
+  float blush=sin(mm.y*1.4+sin(mm.x*1.9))*.006+.049*pores;
+  vec3 c=mix(vec3(1.,.746,.704),vec3(.91,.538,.552),.60*skin.z+.25*skin.w);
+  c+=blush;
+  float shadow=visible(world);
+  vec3 lit=illuminate(c,world,n,v,shadow,0.);
+  float soft=pow(max(0.,dot(n,normalize(v+light))),24.);
+  lit+=vec3(1.,.89,.83)*(.085+.036*pores)*soft*shadow;
+  lit*=1.-vec3(.19,.30,.28)*crease;
   pixel=vec4(lit,1.);
 }`
 
@@ -172,6 +247,8 @@ void main(){
   float bald=0.;
   if (r.x>.10 && r.y>.28) bald=bare(r);
   float len=g.w*(.50+.74*seed.x+.46*pow(seed.w,13.))*(1.-bald);
+  float dist=padDistance(r);
+  len*=smoothstep(-.85,.55,dist);
   if(len<.00065){
     gl_Position=vec4(3.,3.,3.,1.);return;
   }
@@ -182,6 +259,10 @@ void main(){
   len*=1.-.62*pinna;
   vec3 tuft=sin(r.yzx*681.+sin(r.zxy*327.));
   d=normalize(d-n*dot(d,n)+n*(.235+.255*seed.y)+(seed.wzx-.5)*.32+tuft*.085);
+  if(r.y<.014){
+    vec3 sweep=normalize(cross(n,d));
+    d=normalize(d+sweep*(.84*(seed.z-.5)+.39*tuft.x)-.17*n);
+  }
   float h=influence(p);
   p-=n*.00295*h;
   d=mix(d,stroke*.78+n*.042,.84*h);
@@ -198,7 +279,7 @@ void main(){
   q.y=max(.0001,q.y);
   gl_Position=project(q);
   sideT=vec2(side,t);
-  vec3 albedo=textureLod(coat,st,.23).rgb;
+  vec3 albedo=pawFur(textureLod(coat,st,.23).rgb,r,dist);
   float shade=texture(sun,lightSpace(p+n*.002)-vec3(0.,0.,.0031));
   vec3 N=normalize(n+.105*(seed.yzw-.5));
   vec3 lit=illuminate(albedo,q,N,v,shade,1.);

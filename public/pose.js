@@ -198,7 +198,9 @@ function relaxedLeg(t,j,s,k,front,origins,loaf,r){
     const stretch=reach+extend*.63
     joint=[-32+39*stretch+10*shift,-82+25*reach+8*shift,s*(59-5*shift)]
     wrist=[51+48*stretch+8*knead+(near?18:-9)*shift,-121+20*stretch+(near?3:-13)*shift+10*knead,s*(43+12*reach-6*shift)]
-    toe=[wrist[0]+36-66*shift+8*knead,wrist[1]-16+(near?9:-3)*shift,s*(34+12*reach-8*shift)]
+    // One paw curls into the chest while the upper one softly extends.
+    // Move the digits with the carpus to preserve the length of the paw.
+    toe=[wrist[0]+36-(near?66:3)*shift+6*knead,wrist[1]-16+(near?9:-7)*shift+5*knead,s*(34+12*reach-8*shift)]
   }else{
     joint=[65+(near?16:-48)*shift+7*kick,-66-5*shift,s*(62+13*shift)]
     wrist=[-22+(near?29:-70)*shift+9*kick,-112+9*shift+6*kick,s*(62+4*shift)]
@@ -222,8 +224,8 @@ function relaxedLeg(t,j,s,k,front,origins,loaf,r){
     if(i<2||(!front&&i===2)){
       axis=align(sub(origins[i+1],origins[i]),sub(points[i+1],points[i]))
     }else if(front){
-      const bend=-1.46+(1.85-2.15*shift+.18*knead)*f
-      axis=i===2?pitch(.17+.43*f-1.02*shift):compose(yaw(s*(.13+.35*shift)),pitch(bend))
+      const bend=-1.46+(1.85+(near?-2.15:.21)*shift+.23*knead)*f
+      axis=i===2?pitch(.17+.43*f-(near?1.02:.04)*shift):compose(yaw(s*(.13+(near?.35:.04)*shift)),pitch(bend))
       if(i===3)points[i][1]-=5*(1-f)
     }else axis=pitch(f*(-.56-(near?.12:1.07)*shift+.09*kick))
     write(k+i,origins[i],world(points[i]),compose(M,axis))

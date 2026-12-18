@@ -27,9 +27,15 @@
 
 ![黏黏从坐下到翻身，再撑起前爪坐回去的 WebGL 动画](preview/roll.webp)
 
-四种姿势都能触发。黏黏向镜头这侧露出肚皮，继续摸就会保持躺姿。松手后她会躺约 4.5 秒，再起身回到原来的姿势。点任一姿势或按数字键可以提前结束。
+四种姿势都能触发。黏黏向镜头这侧露出肚皮，一只前爪收向胸口，另一只轻轻伸开。继续摸就会保持躺姿，放大时镜头会靠近伸出的前爪。松手后她会躺约 4.5 秒，再起身回到原来的姿势。点任一姿势或按数字键可以提前结束。
 
 动作参考了[侧卧翻身](https://tenor.com/view/cat-rolling-flopped-what-gif-13779738)、[舒展身体](https://tenor.com/view/stretch-rolling-cat-roll-roll-over-gif-17078138)和[迎面行走](https://commons.wikimedia.org/wiki/File:Black_Cat_walking.webm)的实拍。[抚摸计时](public/roll.js)与[骨骼动作](public/pose.js)分开计算。头和肩先着地，腰胯随后转动，起身时前爪先找支撑。[肩颈修正](tools/fold.py)分别按左右侧卧烘焙，运行时只更新受挤压的顶点。
+
+### 爪垫
+
+![WebGL 局部特写，左为前爪，右为后爪](preview/paws.webp)
+
+四只脚各有四枚趾垫和一块分叶的主垫。前爪内侧和腕后各多一枚小垫。形状参考[前后爪结构图](https://www.elleair.jp/kimiomoi/article/useful/203334/)和[白爪近照](https://www.livescience.com/animals/cats/why-do-cats-have-toe-beans)。黏黏的照片里看不清脚底，肉垫暂按浅粉色建模。
 
 ## 本地运行
 
@@ -49,7 +55,8 @@ python3 -m http.server 8797 --bind 127.0.0.1 --directory public
 
 | 环节 | 实现 |
 |---|---|
-| 模型与姿态 | 60,327 个顶点、92,397 个三角面、30 根骨骼。[四肢和尾椎](public/pose.js)随姿态混合，[离线修正](tools/fold.py)让揣手时肩胛下降、腰腹展开。 |
+| 模型与姿态 | 基础网格有 60,327 个顶点、92,397 个三角面、30 根骨骼。[四肢和尾椎](public/pose.js)随姿态混合，[离线修正](tools/fold.py)让揣手时肩胛下降、腰腹展开。 |
+| 爪垫 | [曲面生成器](tools/paws.py)将 24 块肉垫的 10,104 个顶点按重心坐标绑定到脚掌。渲染时按距垫缘的距离控制毛根分布和接触阴影，触摸时垫面随脚掌下压。 |
 | 毛色 | ImageGen 生成[毛色样本](art/fur.png)、[脸部投影](art/face.png)和[闭眼毛纹](art/lids.png)。[烘焙程序](tools/coat.cpp)沿曲面毛流采样，在绑定空间定位斑纹，输出 4096 × 4096 的 WebP。 |
 | 毛发与触摸 | [C++ / Wasm SIMD](src/groom.cpp)混合骨矩阵、更新网格并检测触摸。[WebGL 2](public/renderer.js)按三角形面积分布毛根，绘制渐细的毛发，按触摸方向弯曲。桌面和触屏设备实时上限分别为 38 万和 24 万根，拍照时绘制 45 万根。 |
 | 眼睛与胡须 | [眼睑](public/face.js)按两眼各自的轮廓遮挡角膜和高光。[自然眨眼](public/blink.js)合拢 105 毫秒、闭合 64 毫秒、睁开 188 毫秒。34 根胡须和眉须由贝塞尔曲线生成。 |
@@ -73,6 +80,7 @@ python3 -m pip install -r requirements.txt
 node tests/mesh.mjs
 node tests/blink.mjs
 node tests/roll.mjs
+node tests/paws.mjs
 ```
 
 网格测试用 1,200 帧覆盖四个姿势和六组过渡，逐样本比对 SIMD 与标量蒙皮。另有 1,314 帧检查左右翻身、落地、触摸命中与起身。眨眼和翻身计时测试覆盖不同帧率、短暂停顿和中途打断。

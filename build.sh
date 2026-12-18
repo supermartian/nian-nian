@@ -10,6 +10,7 @@ py=${PYTHON:-python3}
 "$py" tools/face.py
 "$py" -c 'from pathlib import Path; from tools.body import body; Path("public/calico.skin").write_bytes(body(Path("build/face.skin").read_bytes()))'
 "$py" tools/fold.py
+"$py" tools/paws.py
 if [ "${1:-}" != --geometry ]; then
     "$py" tools/coat.py
     cwebp -quiet -q 97 -crop 256 464 736 352 art/lids.png -o public/lids.webp
