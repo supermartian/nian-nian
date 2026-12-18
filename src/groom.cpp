@@ -17,6 +17,10 @@ static Model model;
 static Matrix bones[30];
 struct Delta { signed char xyz[2][3]; };
 static Delta folds[capacity],normals[capacity];
+struct Shoulder { U index; Delta pos,normal; };
+static_assert(sizeof(Shoulder)==14);
+static Shoulder shoulders[capacity];
+API(shoulder) Shoulder* shoulder(){return shoulders;}
 API(fold) Delta* fold(){return folds;}
 API(normal) Delta* normal(){return normals;}
 inline V morph(const Delta& delta,float a,float b){
@@ -147,6 +151,19 @@ API(skin) void skin(float blink,float sit,float loaf){
    o.n=unit(rotate(r.n))+morph(normals[i],sit/64,loaf/64);
    o.flow=rotate(r.flow);
    o.flow[3]=r.flow[3];
+ }
+}
+
+// Only the shoulder / ruff boundary needs a corrective after the roll.
+// Keep both directions in a sparse list so upright poses pay no cost.
+API(relax) void relax(unsigned count,float amount){
+ const float left=__builtin_fmaxf(amount,0.f),right=__builtin_fmaxf(-amount,0.f);
+ if(count>model.count)return;
+ for(unsigned i=0;i<count;i++){
+   const auto &s=shoulders[i];auto &o=output[s.index];
+   o.p+=morph(s.pos,left*.00025f,right*.00025f);
+   o.p[1]=__builtin_fmaxf(0.f,o.p[1]);
+   o.n=unit(o.n+morph(s.normal,left/64,right/64));
  }
 }
 

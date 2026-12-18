@@ -1,4 +1,5 @@
 import {pose} from './pose.js'
+import {smooth} from './roll.js'
 import {whiskers} from './face.js'
 import * as shader from './light.js'
 
@@ -51,7 +52,7 @@ export async function createRenderer(canvas){
   const jobs=Promise.all([
     binary('groom.wasm').then(bytes=>WebAssembly.instantiate(bytes)),
     binary('calico.skin'),picture('coat.webp'),picture('room.webp'),
-    binary('fold.bin'),binary('norm.bin'),picture('lids.webp')
+    binary('fold.bin'),binary('norm.bin'),picture('lids.webp'),binary('belly.bin')
   ])
   const visibility=program(g,shader.visibilityVS,shader.depth)
   const mask=program(g,shader.visibilityVS,shader.mask)
@@ -59,14 +60,17 @@ export async function createRenderer(canvas){
   const base=program(g,shader.baseVS,shader.baseFS)
   const fur=program(g,shader.hairVS,shader.hairFS)
   const vibrissa=program(g,shader.whiskerVS,shader.whiskerFS)
-  const [{instance},mesh,coat,room,folds,normals,lids]=await jobs
+  const [{instance},mesh,coat,room,folds,normals,lids,shoulders]=await jobs
   const wasm=instance.exports, heap=wasm.memory.buffer
   const [vertices,count]=new Uint32Array(mesh,0,2)
-  if(mesh.byteLength!==8+20*vertices+2*count||[folds,normals].some(b=>b.byteLength!==6*vertices))
+  const corrections=shoulders.byteLength/14
+  if(!Number.isInteger(corrections)||corrections>vertices||
+    mesh.byteLength!==8+20*vertices+2*count||[folds,normals].some(b=>b.byteLength!==6*vertices))
     throw Error('模型版本不匹配')
   new Uint8Array(heap,wasm.mesh()).set(new Uint8Array(mesh))
   new Uint8Array(heap,wasm.fold()).set(new Uint8Array(folds))
   new Uint8Array(heap,wasm.normal()).set(new Uint8Array(normals))
+  new Uint8Array(heap,wasm.shoulder()).set(new Uint8Array(shoulders))
   const skeleton=new Float32Array(heap,wasm.rig(),30*16)
   const data=new Float32Array(heap,wasm.samples(),768*4*256)
   const contact=new Float32Array(heap,wasm.contact(),3)
@@ -151,10 +155,16 @@ export async function createRenderer(canvas){
   let framing=null
   function draw(s){
     const {width:w,height:h}=canvas
-    const {yaw,tilt,zoom,weights,t,blink,pet,lookX,lookY,strands}=s
-    const bones=pose(t,weights,pet,lookX,lookY)
+    const {yaw,zoom,t,blink,pet,lookX,lookY,strands,roll}=s
+    const weights=roll.weights(s.weights)
+    const back=smooth(.06,1.56,roll.phase)
+    const tilt=s.tilt+(s.reduced?0:.32*back*(1-smooth(.14,.95,s.tilt)))
+    const bones=pose(t,weights,pet,lookX,lookY,roll)
     skeleton.set(bones)
-    wasm.skin(blink,weights[0],weights[1])
+    // Loaf corrections are in world coordinates. Release them as the
+    // wrists unfold, before the animal turns onto its flank.
+    wasm.skin(blink,weights[0],weights[1]*(1-roll.unfold))
+    if(roll.correction)wasm.relax(corrections,roll.correction)
     g.activeTexture(g.TEXTURE2)
     g.texSubImage2D(tex,0,0,0,768,256,g.RGBA,g.FLOAT,data)
     u.head=bones.subarray(64,80)
@@ -170,6 +180,8 @@ export async function createRenderer(canvas){
     // Include depth in the bounds; a raised camera sees more of the back.
     const slope=.247
     const center=[span([-.008,0,-.071,0]),span([.223,.148,.215,.246]),span([.008,.012,0,0])]
+    center[1]-=.035*back
+    center[2]-=.092*back*roll.side
     const halfH=slope*s.fit, halfW=slope*aspect*(.84-.06*weights[0])
     let left=-10,right=-10,top=-10,bottom=-10
     const {front,up}=u
@@ -179,7 +191,7 @@ export async function createRenderer(canvas){
       left=max(left,depth*halfW-rx); right=max(right,depth*halfW+rx)
       top=max(top,depth*halfH+ry); bottom=max(bottom,depth*halfH-ry)
     }
-    const distance=max((right+left+.016)/(2*halfW),(top+bottom+.008)/(2*halfH),.86)
+    const distance=max((right+left+.016)/(2*halfW),(top+bottom+.008)/(2*halfH),.86+back*.1)
     const target=[distance,(right-left)*.5,(top-bottom)*.5]
     if(!framing||s.reframe)framing=target
     else {
@@ -199,8 +211,8 @@ export async function createRenderer(canvas){
     const cover=1/(1.+.15*max(0,zoom-1)+.4*max(0,tilt-.22))
     const cy=min(1,ratio/aspect)*cover
     u.crop=[min(1,aspect/ratio)*cover,cy,min((1-cy)*.49,max(0,tilt-.21)*.34)]
+    const hit=s.touch&&pick(s.touch.x,s.touch.y)
     if(s.touch){
-      const hit=pick(s.touch.x,s.touch.y)
       if(hit)u.brush=[...hit,1]
       else u.brush[3]*=.65
       u.stroke=add(u.right.map(x=>x*s.touch.dx),u.up,-s.touch.dy)
@@ -243,6 +255,7 @@ export async function createRenderer(canvas){
     g.drawArraysInstanced(g.TRIANGLE_STRIP,0,38,lines.length/10)
     g.disable(g.BLEND)
     g.bindVertexArray(null)
+    return !!hit
   }
   return {draw,pick}
 }

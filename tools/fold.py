@@ -1,4 +1,4 @@
-"""Bake soft-tissue corrections for the two compressed poses.
+"""Bake soft-tissue corrections for seated, tucked and belly-up poses.
 
 Run after the rig has been built. The values are displacements (mm / 4)
 and differences of unit normals (1 / 64), both in post-skin space.
@@ -47,11 +47,15 @@ def load():
 
 def matrices():
     code="""import {pose} from './pose.js';
-    for (const w of [[1,0,0,0],[0,1,0,0]]) {
-      process.stdout.write(Buffer.from(pose(0,w).slice().buffer))
+    const send = b=>process.stdout.write(Buffer.from(b.slice().buffer))
+    const loaf=[0,1,0,0]
+    send(pose(0,[1,0,0,0]))
+    send(pose(0,loaf))
+    for (const side of [1,-1]) {
+      send(pose(0,loaf,.5,0,0,{phase:1.8,side,stir:0}))
     }"""
     raw = subprocess.check_output(['node','--input-type=module','-e',code],cwd=OUT)
-    return np.frombuffer(raw,'<f4').reshape(2,30,4,4).transpose(0,1,3,2)
+    return np.frombuffer(raw,'<f4').reshape(4,30,4,4).transpose(0,1,3,2)
 
 
 class Surface:
@@ -73,12 +77,17 @@ class Surface:
         return unit(np.column_stack([np.bincount(self.tri.ravel(),np.repeat(k,3),minlength=len(q)) for k in v.T]))
 
 
-def solve(mesh,norm,joints,w,bones,loaf):
-    p = mesh.p
-    x,y,z = p.T
+def skin(p,norm,joints,w,bones):
     m = np.einsum('nj,njrc->nrc', w,bones[joints])
     q = np.einsum('nrc,nc->nr',m[:,:3,:3],p) + m[:,:3,3]*1000
     n = unit(np.einsum('nrc,nc->nr',m[:,:3,:3],norm))
+    return q,n
+
+
+def solve(mesh,norm,joints,w,bones,loaf):
+    p = mesh.p
+    x,y,z = p.T
+    q,n = skin(p,norm,joints,w,bones)
     tx,ty,tz = q.T
     tail = ((joints>=7)&(joints<=13))*w
     trunk = 1-tail.sum(axis=1)
@@ -156,13 +165,39 @@ def solve(mesh,norm,joints,w,bones,loaf):
     return delta,dn
 
 
+def shoulders(mesh,norm,joints,w,bones):
+    # The scapula turns further than the head. Relax the fold along their
+    # shared boundary without touching the face, paws or ear silhouettes.
+    x,y,z = mesh.p.T
+    mask = fade(x,12,74)*fade(y,38,104)*fade(y,331,298)
+    skull = (((joints>=4)&(joints<=6))*w).sum(axis=1)
+    mask *= fade(skull,.92,.33)
+    q,n = skin(mesh.p,norm,joints,w,bones)
+    q[:,1] = np.maximum(q[:,1],0)
+    v = q.copy()
+    for _ in range(65):
+        v += .78*mask[:,None]*(mesh.mean(v)-v+.013*(q-v))
+    g = mesh.normals(v)
+    if np.mean((g*n).sum(axis=1)) < 0:
+        g = -g
+    for _ in range(3):
+        g = unit(g+2*mesh.mean(g))
+    return v-q, mask[:,None]*(g-n)
+
+
 def bake():
     p,n,j,w,tri,weld = load()
     mesh = Surface(p,tri)
-    rows = [solve(mesh,n,j,w,m,i) for i,m in enumerate(matrices())]
+    poses = matrices()
+    rows = [solve(mesh,n,j,w,m,i) for i,m in enumerate(poses[:2])]
     for data,name,scale in zip(zip(*rows),['fold','norm'],[4,64]):
         v = np.stack(data,axis=1)[weld]
         np.clip(np.rint(v*scale),-128,127).astype('i1').tofile(OUT/(name+'.bin'))
+    sides = [shoulders(mesh,n,j,w,m) for m in poses[2:]]
+    delta = np.column_stack([a*4 for a,b in sides]+[b*64 for a,b in sides])[weld]
+    packed = np.clip(np.rint(delta),-128,127).astype('i1')
+    indices = np.flatnonzero(packed.any(axis=1)).astype('<u2')
+    np.column_stack((indices.view('u1').reshape(-1,2),packed[indices].view('u1'))).tofile(OUT/'belly.bin')
 
 
 if __name__=='__main__':

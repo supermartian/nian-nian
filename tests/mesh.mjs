@@ -2,6 +2,7 @@ import {readFileSync as file} from 'node:fs'
 import assert from 'node:assert/strict'
 import {performance} from 'node:perf_hooks'
 import {pose} from '../public/pose.js'
+import {BellyRoll} from '../public/roll.js'
 import {whiskers} from '../public/face.js'
 
 const read=name=>file(new URL('../public/'+name, import.meta.url))
@@ -73,3 +74,50 @@ assert.equal(engine.pick(.9,.9,0,-1,0,0),-1)
 assert.ok(diff<.000001)
 assert.ok(floor>=0)
 assert.ok(extrema[1]<.32)
+
+// Cover entry, side contact, supine rest and recovery from every preset.
+// The sparse shoulder offsets must still leave a touchable, grounded surface.
+const offsets=read('belly.bin')
+assert.equal(offsets.length%14,0)
+for(let i=0;i<offsets.length;i+=14)assert.ok(offsets.readUInt16LE(i)<n)
+new Uint8Array(memory,engine.shoulder(),offsets.length).set(offsets)
+let frames=0,peak=0
+for(const yaw of [-.7,.7])for(let i=0;i<4;i++){
+  const base=[0,0,0,0],roll=new BellyRoll()
+  base[i]=1
+  let previous=null,held=false
+  for(let k=0;k<260;k++){
+    const touch=k<172,t=k/30
+    roll.step(1/30,touch,base,yaw)
+    if(k===172)roll.wake()
+    const weights=roll.weights(base)
+    bones.set(pose(t,weights,Number(touch),0,0,roll))
+    assert.ok(bones.every(Number.isFinite))
+    if(!roll.active)continue
+    engine.skin(Number(touch),weights[0],weights[1]*(1-roll.unfold))
+    if(roll.correction)engine.relax(offsets.length/14,roll.correction)
+    let low=Infinity,high=-Infinity
+    for(let v=1;v<samples.length;v+=12){
+      low=Math.min(low,samples[v])
+      high=Math.max(high,samples[v])
+    }
+    assert.ok(low>=0&&low<.008&&high<.57)
+    const first=!previous
+    previous??=new Float32Array(Math.ceil(n/71)*3)
+    for(let v=0,j=0;v<samples.length;v+=12*71){
+      if(!first)peak=Math.max(peak,Math.hypot(samples[v]-previous[j],samples[v+1]-previous[j+1],samples[v+2]-previous[j+2]))
+      previous[j++]=samples[v];previous[j++]=samples[v+1];previous[j++]=samples[v+2]
+    }
+    if(!roll.moving&&!held){
+      assert.ok(roll.bellyUp&&bones[2*16+5]<-.65&&bones[5]<-.2)
+      assert.ok(high<.36)
+      assert.ok(engine.pick(0,.6,-.10*roll.side,0,-1,0)>=0)
+      held=true
+    }
+    frames++
+  }
+  assert.ok(held&&!roll.active)
+  assert.deepEqual(roll.weights(base),base)
+}
+console.log({rollFrames:frames,peakStepMetres:peak})
+assert.ok(peak<.06)

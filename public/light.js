@@ -227,6 +227,8 @@ void main(){
   float t=float(gl_VertexID>>1)/18., side=float((gl_VertexID&1)*2-1);
   vec3 a=mix(start,mid,t), b=mix(mid,endPoint,t);
   vec3 p=(head*vec4(mix(a,b,t),1.)).xyz;
+  // Whisker tips flex against the floor as the cheek rolls onto it.
+  p.y=.5*(p.y+sqrt(p.y*p.y+.000024))+.0002;
   vec3 u=normalize(cross(mat3(head)*(b-a),eye-p));
   float px=lens.w*dot(eye-p,front);
   float w=radius*(1.-t*.77);

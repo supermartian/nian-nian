@@ -1,15 +1,18 @@
 import {createRenderer} from './renderer.js'
 import {closure} from './blink.js'
+import {BellyRoll} from './roll.js'
 
 const $=id=>document.getElementById(id)
 const canvas=$('stage'), status=$('status')
+const petTip=$('pet-tip'), defaultTip=petTip.textContent
 const poses=Array.from(document.querySelectorAll('[data-pose]'))
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 const home={yaw:.695,tilt:.135,zoom:1}
 const camera={...home}
 const scene={...home,weights:[1,0,0,0],pet:0,blink:0,lookX:0,lookY:0,t:0,
-  touch:null,fit:.6,shift:.14,strands:350000,reframe:true}
+  touch:null,fit:.6,shift:.14,strands:350000,reframe:true,roll:new BellyRoll(),reduced}
+let spaceDown=false
 let renderer,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
 let pinch=0,anim=null,previous=0,strokeTime=0,frameCount=0,spent=0
 const pointers=new Map()
@@ -36,7 +39,9 @@ function fit(){
   scene.reframe=true
 }
 function change(index){
-  if(!renderer||index===chosen)return
+  if(!renderer)return
+  scene.roll.wake()
+  if(index===chosen)return
   chosen=index
   anim={from:scene.weights.slice(),time:now()}
   for(const b of poses)b.setAttribute('aria-pressed',String(+b.dataset.pose===index))
@@ -153,12 +158,25 @@ window.addEventListener('keydown',e=>{
   else if(key==='+'||key==='=')zoom(camera.zoom*1.14)
   else if(key==='-')zoom(camera.zoom/1.14)
   else if(key==='0'||key.toLowerCase()==='r')reset()
-  else if(key===' '&&e.target.tagName!=='BUTTON'){petUntil=now()+1.25;heart(.54,.3)}
+  else if(key===' '&&e.target.tagName!=='BUTTON'){
+    spaceDown=true
+    if(!e.repeat){petUntil=now()+1.25;heart(.54,.3)}
+  }
   else return
   e.preventDefault()
 })
+window.addEventListener('keyup',e=>{if(e.key===' ')spaceDown=false})
+function cancelInput(){
+  scene.touch=null
+  pointers.clear()
+  mode=''
+  spaceDown=false
+  scene.roll.charge=0
+  canvas.className=''
+}
+window.addEventListener('blur',cancelInput)
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){scene.touch=null;pointers.clear();mode=''}
+  if(document.hidden)cancelInput()
   previous=0
 })
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();note('画面恢复中…')})
@@ -176,13 +194,15 @@ function frame(ms){
     scene.weights=anim.from.map((v,i)=>v*(1-f)+Number(i===chosen)*f)
     if(f>=1)anim=null
   }
-  const petting=scene.touch||time<petUntil
+  const contact=!!scene.touch||spaceDown, wasUp=scene.roll.bellyUp
+  scene.roll.step(dt,contact,scene.weights,scene.yaw)
+  if(scene.roll.bellyUp!==wasUp)petTip.textContent=scene.roll.bellyUp?'摸摸小肚皮':defaultTip
+  const petting=contact||time<petUntil
   scene.pet+=(Number(!!petting)-scene.pet)*smooth(petting?9:3.8)
-  if(scene.touch&&time-strokeTime>.6&&time-lastHeart>.8)heart(scene.touch.x,scene.touch.y)
   scene.blink=closure(scene.t,scene.pet)
   scene.lookX+=((scene.touch?(.53-scene.touch.x)*.72:0)-scene.lookX)*smooth(5)
   scene.lookY+=((scene.touch?(.35-scene.touch.y)*.19:0)-scene.lookY)*smooth(6)
-  scene.moving=!!anim
+  scene.moving=!!anim||scene.roll.moving
   for(const key in camera){
     const d=camera[key]-scene[key]
     if(Math.abs(d)>.002)scene.moving=true
@@ -198,7 +218,8 @@ function frame(ms){
       frameCount=spent=0
     }
   }
-  renderer.draw(scene)
+  const onFur=renderer.draw(scene)
+  if(onFur&&time-strokeTime>.6&&time-lastHeart>.8)heart(scene.touch.x,scene.touch.y)
   scene.reframe=false
   previous=time
   requestAnimationFrame(frame)
