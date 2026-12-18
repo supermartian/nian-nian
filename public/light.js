@@ -1,0 +1,239 @@
+// WebGL 2 passes. Positions and brush coordinates share the model's metre scale.
+import {faceGLSL,bareGLSL} from './face.js'
+
+const pre = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler2DShadow;
+`
+const view = `
+uniform vec3 eye, right, up, front, light;
+uniform vec4 lens; // half-angle slopes, optical centre in NDC, world size of a pixel at unit depth
+uniform vec4 brush;
+uniform vec3 stroke;
+vec4 project(vec3 p){
+  vec3 v=p-eye;
+  float z=-dot(v,front);
+  return vec4(dot(v,right)/lens.x, dot(v,up)/lens.y + lens.z*z, 1.006*z-.0602, z);
+}
+vec3 lightSpace(vec3 p){
+  vec3 r=normalize(cross(vec3(0,1,0),light));
+  p-=vec3(0,.205,0);
+  return vec3(dot(p,r),dot(p,cross(light,r)),-dot(p,light))*.985+.5;
+}
+float influence(vec3 p){
+  vec3 d=p-brush.xyz;
+  return brush.w*exp2(-780.*dot(d,d));
+}
+`
+const samples = `
+uniform sampler2D samples;
+ivec2 offset3(int i){return ivec2(3*(i&255),i>>8);}
+vec3 pos(int i){return texelFetch(samples,offset3(i),0).xyz;}
+vec3 normalAt(int i){return texelFetch(samples,offset3(i)+ivec2(1,0),0).xyz;}
+vec4 flow(int i){return texelFetch(samples,offset3(i)+ivec2(2,0),0);}
+`
+
+// Orthographic visibility from the window and contact from below.
+export const visibilityVS = pre+view+samples+`
+uniform int pass;
+void main(){
+  vec3 p=pos(gl_VertexID);
+  vec3 q=lightSpace(p);
+  if(pass==1) q=vec3(p.xz*.94+.5,p.y+.01);
+  if(pass==2) q=vec3((p.xz-p.y*light.xz/light.y)*.62+.5,p.y+.01);
+  gl_Position=vec4(q*2.-1.,1.);
+}
+`
+export const depth = pre+`void main(){}`
+export const mask = pre+`
+layout(location=0) out vec4 value;
+void main(){
+  float h=max(0.,gl_FragCoord.z-.01);
+  value=vec4(exp(-h*65.),exp(-h*14.),1.-h*.75,1.);
+}`
+export const quad = pre+`
+out vec2 uv;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,1.,1.);
+}`
+export const room = pre+view+`
+in vec2 uv;
+uniform sampler2D backdrop, footprint, shade;
+uniform vec3 crop;
+out vec4 pixel;
+vec3 soft(sampler2D tex,vec2 st,float level){
+  vec2 d=exp2(level)*vec2(.57,.23)/512.;
+  vec2 e=vec2(d.y,-d.x);
+  return (textureLod(tex,st+d,level).rgb+textureLod(tex,st-d,level).rgb+
+          textureLod(tex,st+e,level).rgb+textureLod(tex,st-e,level).rgb)*.25;
+}
+void main(){
+  vec2 coord=(uv-.5)*vec2(crop.x,-crop.y)+vec2(.5,.5+crop.z);
+  // Higher elevations reveal the near floor, keeping the wall out
+  // of the overhead view while retaining the light patch on the left.
+  float overhead=smoothstep(.22,.92,front.y);
+  coord.y=mix(coord.y,.73+(.5-uv.y)*.41,overhead);
+  vec3 color=texture(backdrop,coord).rgb;
+  vec2 xy=uv*2.-1.;
+  vec3 ray=-front+right*xy.x*lens.x+up*(xy.y-lens.z)*lens.y;
+  if(ray.y<-.00001){
+    vec2 p=(eye-ray*(eye.y/ray.y)).xz;
+    vec2 f=p*.94+.5;
+    float contact=soft(footprint,f,1.7).r*.46+soft(footprint,f,3.7).g*.34+
+                  soft(footprint,f,4.8).g*.40+soft(footprint,f,5.6).b*.38;
+    vec2 s=p*.62+.5;
+    float shadow=soft(shade,s,4.3).b*.25+soft(shade,s,3.2).b*.13;
+    color*=exp(-vec3(.98,1.08,1.18)*contact-vec3(.72,.88,1.04)*shadow);
+  }
+  pixel=vec4(color,1.);
+}`
+
+const lightModel = `
+uniform sampler2DShadow sun;
+uniform sampler2D coat;
+float visible(vec3 p){
+  vec3 q=lightSpace(p);
+  q.z-=.0028;
+  vec2 a=vec2(.0029,.0012),b=vec2(-a.y,a.x);
+  return .25*(texture(sun,q+vec3(a,0))+texture(sun,q-vec3(a,0))+
+              texture(sun,q+vec3(b,0))+texture(sun,q-vec3(b,0)));
+}
+vec3 illuminate(vec3 albedo,vec3 p,vec3 n,vec3 v,float shadow,float fibre){
+  float ndl=dot(n,light);
+  float sky=n.y*.5+.5;
+  float lambert=smoothstep(-.48,1.,ndl)*shadow;
+  float rim=pow(1.-clamp(dot(n,v),0.,1.),3.);
+  float edgeGlow=rim*(.22+.78*shadow)*(.35+.65*max(0.,ndl+.25));
+  float ao=mix(.52,1.,smoothstep(-.004,.042,p.y));
+  // Diffuse bounce from oak, skylight, sun and the fine scattering at glancing angles.
+  vec3 ambient=mix(vec3(.64,.516,.46),vec3(.79,.82,.87),sky);
+  vec3 direct=vec3(.38,.343,.27)*lambert;
+  vec3 hair=vec3(1.,.87,.69)*edgeGlow*(.125+.15*fibre);
+  vec3 c=albedo*(ambient+direct)+hair;
+  c*=ao*(1.-.11*influence(p));
+  return c-.45*max(vec3(0),c-.92);
+}
+`
+export const baseVS=pre+view+samples+`
+layout(location=0) in vec3 original;
+layout(location=1) in vec2 st;
+out vec3 world, nrm, rest;
+out vec2 uv;
+void main(){
+  int i=gl_VertexID;
+  nrm=normalAt(i);rest=original/60000.;
+  world=pos(i);
+  world-=nrm*.003*influence(world);
+  gl_Position=project(world);
+  uv=st;
+}`
+export const baseFS=pre+view+lightModel+bareGLSL+faceGLSL+`
+in vec3 world, nrm, rest;
+in vec2 uv;
+uniform float shut;
+out vec4 pixel;
+void main(){
+  vec3 n=normalize(nrm),v=normalize(eye-world);
+  vec3 c=texture(coat,uv,-.45).rgb;
+  float shadow=visible(world);
+  vec3 lit=illuminate(c,world,n,v,shadow,0.);
+  if(rest.y>.275 && rest.x>.092)
+    lit=face(rest,n,v,lit,shut,world,shadow);
+  pixel=vec4(lit,1.);
+}`
+
+// Three indices and two barycentric weights attach each tapered ribbon to a
+// deforming triangle. The tips bend independently under a moving fingertip.
+export const hairVS = pre+view+samples+lightModel+bareGLSL+`
+layout(location=0) in vec3 ids;
+layout(location=1) in vec2 weights;
+layout(location=2) in vec2 st;
+layout(location=3) in vec4 seed;
+uniform sampler2D origins;
+uniform float density;
+out vec4 tint;
+out vec2 sideT;
+vec3 originalAt(int i){return texelFetch(origins,ivec2(i&255,i>>8),0).xyz;}
+void main(){
+  ivec3 j=ivec3(ids);
+  vec3 w=vec3(weights,1.-weights.x-weights.y);
+  vec3 p=pos(j.x)*w.x+pos(j.y)*w.y+pos(j.z)*w.z;
+  vec3 n=normalize(normalAt(j.x)*w.x+normalAt(j.y)*w.y+normalAt(j.z)*w.z);
+  vec3 v=normalize(eye-p);
+  float facing=dot(v,n);
+  if(facing<-.265){
+    gl_Position=vec4(3.,3.,3.,1.);return;
+  }
+  vec4 g=flow(j.x)*w.x+flow(j.y)*w.y+flow(j.z)*w.z;
+  vec3 r=originalAt(j.x)*w.x+originalAt(j.y)*w.y+originalAt(j.z)*w.z;
+  float bald=0.;
+  if (r.x>.10 && r.y>.28) bald=bare(r);
+  float len=g.w*(.50+.74*seed.x+.46*pow(seed.w,13.))*(1.-bald);
+  if(len<.00065){
+    gl_Position=vec4(3.,3.,3.,1.);return;
+  }
+  vec3 d=normalize(g.xyz);
+  // The clipped ear has a short velvet edge. Guard hairs elsewhere gather
+  // into small tufts whose directions are correlated in the bind pose.
+  float pinna=smoothstep(.393,.414,r.y)*smoothstep(.17,.204,r.x);
+  len*=1.-.62*pinna;
+  vec3 tuft=sin(r.yzx*681.+sin(r.zxy*327.));
+  d=normalize(d-n*dot(d,n)+n*(.235+.255*seed.y)+(seed.wzx-.5)*.32+tuft*.085);
+  float h=influence(p);
+  p-=n*.00295*h;
+  d=mix(d,stroke*.78+n*.042,.84*h);
+  vec3 across=normalize(cross(v,d)+vec3(.00001));
+  float side=float((gl_VertexID&1)*2-1);
+  float t=.5*float(gl_VertexID>>1);
+  float px=lens.w*dot(eye-p,front);
+  float width=(.00012+.00014*seed.z+px*.28)*density;
+  // Rise from the root and curve back into the surrounding coat. Tips
+  // trail the fingertip and flex more easily than the follicles.
+  vec3 bend=n*(.096+.054*tuft.x)+across*.048*(seed.y-.5);
+  vec3 q=p+len*(d*t+4.*t*(1.-t)*(bend*(1.-h)-.11*h*stroke));
+  q+=across*(width*side*(1.-.91*t));
+  q.y=max(.0001,q.y);
+  gl_Position=project(q);
+  sideT=vec2(side,t);
+  vec3 albedo=textureLod(coat,st,.23).rgb;
+  float shade=texture(sun,lightSpace(p+n*.002)-vec3(0.,0.,.0031));
+  vec3 N=normalize(n+.105*(seed.yzw-.5));
+  vec3 lit=illuminate(albedo,q,N,v,shade,1.);
+  float sheen=1.-abs(dot(d,normalize(light+v)));
+  lit*=.836+.22*seed.z+.104*t+.021*tuft.x;
+  lit+=vec3(1.,.87,.68)*(.045*sheen*sheen*shade+.018*t);
+  tint=vec4(lit,(.72+.26*seed.x)*smoothstep(-.265,.035,facing));
+}`
+export const hairFS=pre+`
+in vec4 tint;
+in vec2 sideT;
+out vec4 pixel;
+void main(){
+  float a=tint.a*(1.-.45*sideT.y)*(1.-.36*abs(sideT.x));
+  pixel=vec4(tint.rgb,a);
+}`
+
+export const whiskerVS=pre+view+`
+layout(location=0) in vec3 start;
+layout(location=1) in vec3 mid;
+layout(location=2) in vec3 endPoint;
+layout(location=3) in float radius;
+uniform mat4 head;
+out float alpha;
+void main(){
+  float t=float(gl_VertexID>>1)/18., side=float((gl_VertexID&1)*2-1);
+  vec3 a=mix(start,mid,t), b=mix(mid,endPoint,t);
+  vec3 p=(head*vec4(mix(a,b,t),1.)).xyz;
+  vec3 u=normalize(cross(mat3(head)*(b-a),eye-p));
+  float px=lens.w*dot(eye-p,front);
+  float w=radius*(1.-t*.77);
+  gl_Position=project(p+u*side*max(px*.56,w));
+  alpha=min(.92,w/(px*.55)+.16)*(1.-t*t*.76);
+}`
+export const whiskerFS=pre+`
+in float alpha;
+out vec4 pixel;
+void main(){pixel=vec4(1.,.958,.847,alpha);}`

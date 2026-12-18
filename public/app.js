@@ -1,0 +1,229 @@
+import {createRenderer} from './renderer.js'
+import {purr} from './sound.js'
+import {closure} from './blink.js'
+
+const $=id=>document.getElementById(id)
+const canvas=$('stage'), status=$('status')
+const poses=Array.from(document.querySelectorAll('[data-pose]'))
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
+const home={yaw:.695,tilt:.135,zoom:1}
+const camera={...home}
+const scene={...home,weights:[1,0,0,0],pet:0,blink:0,lookX:0,lookY:0,t:0,
+  touch:null,fit:.6,shift:.14,strands:350000,reframe:true}
+let renderer,sound,enabled=false,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
+let pinch=0,anim=null,previous=0,strokeTime=0,frameCount=0,spent=0
+const pointers=new Map()
+const maxDetail=matchMedia('(pointer:coarse)').matches?240000:380000
+const title=(el,msg)=>{el.setAttribute('aria-label',msg);el.title=msg}
+const now=()=>performance.now()*.001
+
+function note(message){
+  clearTimeout(timeout)
+  status.textContent=message
+  status.classList.add('show')
+  timeout=setTimeout(()=>status.classList.remove('show'),1500)
+}
+function fit(){
+  const w=canvas.clientWidth, h=canvas.clientHeight
+  const ratio=Math.min(2,Math.max(1.35,devicePixelRatio),Math.sqrt(3.5e6/(w*h)))
+  canvas.width=Math.round(w*ratio)
+  canvas.height=Math.round(h*ratio)
+  const wide=h<=580&&w>h
+  const low=wide?.107*h:h-document.querySelector('.dock').getBoundingClientRect().top+Math.min(40,h*.045)
+  const high=wide?.107*h:w<=700?Math.max(130,h*.145):Math.max(50,h*.086)
+  scene.fit=clamp((h-high-low)/h,.41,.68)
+  scene.shift=(low-high)/h
+  scene.reframe=true
+}
+function change(index){
+  if(!renderer||index===chosen)return
+  chosen=index
+  anim={from:scene.weights.slice(),time:now()}
+  for(const b of poses)b.setAttribute('aria-pressed',String(+b.dataset.pose===index))
+}
+function zoom(x){camera.zoom=clamp(x,.73,3.35)}
+function orbit(dx,dy){
+  camera.yaw+=dx
+  camera.tilt=clamp(camera.tilt+dy,-.082,1.465)
+}
+function reset(){
+  camera.yaw=home.yaw+Math.round((camera.yaw-home.yaw)/(Math.PI*2))*Math.PI*2
+  camera.tilt=home.tilt
+  camera.zoom=1
+}
+function heart(x,y){
+  if(now()-lastHeart<.285)return
+  lastHeart=now()
+  const h=document.createElement('div')
+  h.className='heart'
+  h.style.left=x*canvas.clientWidth+'px'
+  h.style.top=y*canvas.clientHeight-20+'px'
+  h.style.setProperty('--drift',Math.random()*72-48+'px')
+  h.style.setProperty('--angle',Math.random()*44-22+'deg')
+  h.innerHTML='<svg viewBox="0 0 26 24"><path d="M13 22C-11 7 6-5 13 5C21-5 37 7 13 22Z"/></svg>'
+  $('hearts').append(h)
+  h.onanimationend=()=>h.remove()
+}
+function touch(x,y,dx=0,dy=1){
+  const len=Math.max(1,Math.hypot(dx,dy))
+  scene.touch={x,y,dx:dx/len,dy:dy/len}
+  petUntil=now()+.72
+  strokeTime=now()
+  heart(x,y)
+}
+function spacing(){
+  const [a,b]=pointers.values()
+  return Math.max(2,Math.hypot(a.x-b.x,a.y-b.y))
+}
+function point(e){return {x:e.clientX,y:e.clientY}}
+canvas.addEventListener('pointerdown',e=>{
+  if(!renderer)return
+  canvas.setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId,point(e))
+  if(pointers.size>1){
+    mode='pinch';scene.touch=null
+    pinch=camera.zoom/spacing()
+    return
+  }
+  const x=e.clientX/canvas.clientWidth, y=e.clientY/canvas.clientHeight
+  mode=e.button===0&&!e.shiftKey&&renderer.pick(x,y)?'pet':'turn'
+  if(mode==='pet')touch(x,y)
+  canvas.className=mode==='pet'?'petting':'dragging'
+})
+canvas.addEventListener('pointermove',e=>{
+  if(!renderer)return
+  const prev=pointers.get(e.pointerId)
+  const x=e.clientX/canvas.clientWidth, y=e.clientY/canvas.clientHeight
+  if(!prev){
+    if(!pointers.size&&e.pointerType==='mouse')canvas.classList.toggle('pettable',!!renderer.pick(x,y))
+    return
+  }
+  const dx=e.clientX-prev.x,dy=e.clientY-prev.y
+  pointers.set(e.pointerId,point(e))
+  if(pointers.size>=2)zoom(pinch*spacing())
+  else if(mode==='turn')orbit(dx*5/Math.min(innerWidth,innerHeight),dy*2.8/innerHeight)
+  else if(mode==='pet'&&renderer.pick(x,y))touch(x,y,dx,dy)
+  else scene.touch=null
+})
+function release(e){
+  if(!pointers.delete(e.pointerId))return
+  if(pointers.size===1) mode='turn'
+  if(!pointers.size){mode='';scene.touch=null;canvas.className=''}
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,release)
+canvas.oncontextmenu=e=>e.preventDefault()
+window.addEventListener('wheel',e=>{
+  e.preventDefault()
+  zoom(camera.zoom*Math.exp(-e.deltaY*(e.deltaMode?.05:.0016)))
+},{passive:false})
+canvas.ondblclick=e=>{if(!renderer.pick(e.clientX/innerWidth,e.clientY/innerHeight))reset()}
+for(const b of poses)b.onclick=()=>change(+b.dataset.pose)
+$('plus').onclick=()=>zoom(camera.zoom*1.23)
+$('minus').onclick=()=>zoom(camera.zoom/1.23)
+$('reset').onclick=reset
+$('audio').onclick=()=>{
+  sound??=purr()
+  enabled=!enabled
+  sound.toggle(enabled)
+  $('audio').setAttribute('aria-pressed',String(enabled))
+  title($('audio'),enabled?'关闭呼噜声':'开启呼噜声')
+  if(enabled)note('呼噜声已开启')
+}
+$('camera').onclick=()=>{
+  renderer.draw({...scene,dt:0,strands:450000})
+  canvas.toBlob(blob=>{
+    if(!blob)return note('照片保存失败')
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(blob)
+    a.download='黏黏-'+Date.now()+'.png'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+    note('照片已生成')
+  })
+}
+const full=$('expand')
+if(!document.fullscreenEnabled)full.hidden=true
+full.onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()}
+  catch{note('当前浏览器不支持全屏')}
+}
+document.addEventListener('fullscreenchange',()=>{
+  document.body.classList.toggle('expanded',!!document.fullscreenElement)
+  title(full,document.fullscreenElement?'退出全屏':'全屏')
+})
+window.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||!renderer)return
+  const key=e.key
+  if('1234'.includes(key)&&key.length===1)change(+poses[+key-1].dataset.pose)
+  else if(key==='ArrowLeft'||key==='ArrowRight')orbit(key==='ArrowLeft'?-.18:.18,0)
+  else if(key==='ArrowUp'||key==='ArrowDown')orbit(0,key==='ArrowUp'?.116:-.116)
+  else if(key==='+'||key==='=')zoom(camera.zoom*1.14)
+  else if(key==='-')zoom(camera.zoom/1.14)
+  else if(key==='0'||key.toLowerCase()==='r')reset()
+  else if(key===' '&&e.target.tagName!=='BUTTON'){petUntil=now()+1.25;heart(.54,.3)}
+  else return
+  e.preventDefault()
+})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){sound?.level(0);scene.touch=null;pointers.clear();mode=''}
+  previous=0
+})
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();note('画面恢复中…')})
+canvas.addEventListener('webglcontextrestored',()=>location.reload())
+
+function frame(ms){
+  const time=ms*.001
+  const dt=previous?clamp(time-previous,0,.14):.016
+  scene.dt=dt
+  scene.t+=dt
+  const smooth=(speed)=>1-Math.exp(-speed*dt)
+  if(anim){
+    let f=clamp((now()-anim.time)/(reduced?.15:.85),0,1)
+    f=f*f*(3-2*f)
+    scene.weights=anim.from.map((v,i)=>v*(1-f)+Number(i===chosen)*f)
+    if(f>=1)anim=null
+  }
+  const petting=scene.touch||time<petUntil
+  scene.pet+=(Number(!!petting)-scene.pet)*smooth(petting?9:3.8)
+  if(scene.touch&&time-strokeTime>.6&&time-lastHeart>.8)heart(scene.touch.x,scene.touch.y)
+  scene.blink=closure(scene.t,scene.pet)
+  scene.lookX+=((scene.touch?(.53-scene.touch.x)*.72:0)-scene.lookX)*smooth(5)
+  scene.lookY+=((scene.touch?(.35-scene.touch.y)*.19:0)-scene.lookY)*smooth(6)
+  scene.moving=!!anim
+  for(const key in camera){
+    const d=camera[key]-scene[key]
+    if(Math.abs(d)>.002)scene.moving=true
+    scene[key]+=d*smooth(17)
+  }
+  sound?.level(enabled?.061+scene.pet*.28:0)
+  // Reduce fill on sustained slow frames; retain a stable prefix of the same roots.
+  if(previous&&!document.hidden&&scene.t>1.2){
+    spent+=dt
+    if(++frameCount===36){
+      const ms=spent/36*1000
+      if(ms>34)scene.strands=Math.max(82000,Math.floor(scene.strands*.72))
+      if(ms<20)scene.strands=Math.min(maxDetail,scene.strands+30000)
+      frameCount=spent=0
+    }
+  }
+  renderer.draw(scene)
+  scene.reframe=false
+  previous=time
+  requestAnimationFrame(frame)
+}
+
+try{
+  renderer=await createRenderer(canvas)
+  scene.strands=maxDetail
+  window.addEventListener('resize',fit)
+  document.body.classList.add('ready')
+  status.textContent=''
+  fit()
+  frame(performance.now())
+}catch(error){
+  console.error(error)
+  document.body.classList.remove('ready')
+  status.textContent='未能加载黏黏，请检查网络或 WebGL 2 支持'
+}

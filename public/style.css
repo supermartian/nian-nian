@@ -1,0 +1,79 @@
+:root{color-scheme:light;--ink:#483325;--paper:#fffcf4f2;--edge:#fffaf0cc;--shadow:0 4px 16px #60331218,0 1px 3px #62351515;--margin:clamp(18px,2.6vw,40px);--button:46px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#dec29e url(room.webp) center/cover no-repeat;color:var(--ink);font-family:ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+body,#stage,.light,#hearts{position:fixed;inset:0;width:100%;height:100%}
+#stage{touch-action:none;cursor:grab;outline:none;opacity:0;transition:opacity .32s}
+body.ready #stage{opacity:1}
+#stage.dragging{cursor:grabbing}
+#stage.pettable{cursor:pointer}
+#stage.petting{cursor:grabbing}
+.light,#hearts{pointer-events:none}
+.light{background:radial-gradient(ellipse 44% 23% at top left,#41281266,transparent 83%),linear-gradient(0deg,#49280939,transparent 20%)}
+header{display:flex;justify-content:space-between;align-items:center;position:fixed;left:max(var(--margin),env(safe-area-inset-left));right:max(var(--margin),env(safe-area-inset-right));top:max(26px,env(safe-area-inset-top));pointer-events:none}
+h1{display:flex;align-items:center;gap:12px;margin:0;font-size:26px;letter-spacing:.09em;line-height:1.2;font-weight:800;color:#fffbf2;filter:drop-shadow(0 1px 5px #4e301591)}
+button{font:inherit;display:grid;place-items:center;appearance:none;color:inherit;padding:0;border:0;background:none;position:relative;cursor:pointer;touch-action:manipulation;transition:background-color .15s,transform .16s}
+button:focus-visible,#stage:focus-visible{outline:3px solid #9a4a21;outline-offset:3px}
+#stage:focus-visible{outline-offset:-5px}
+.actions{display:flex;gap:12px;pointer-events:auto}
+.actions button,.rail,nav,#status{background:var(--paper);box-shadow:var(--shadow);border:1px solid var(--edge);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+button:not([data-pose]){width:var(--button);height:var(--button);border-radius:50%}
+svg:not(.cat){fill:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round;width:22px;height:22px}
+#expand .in,.expanded #expand .out,#audio .sound,#audio[aria-pressed=true] .silent{display:none}
+.expanded #expand .in,#audio[aria-pressed=true] .sound{display:block}
+#audio[aria-pressed=true]{background:#ffe5bf;color:#8b4219}
+.rail{position:fixed;right:max(var(--margin),env(safe-area-inset-right));top:47%;transform:translateY(-50%);border-radius:40px;overflow:hidden;padding:3px 0}
+.rail button+button:before{content:"";position:absolute;top:0;width:21px;height:1px;background:#66462a21}
+.dock{display:flex;flex-direction:column;align-items:center;gap:15px;position:fixed;left:50%;bottom:max(26px,env(safe-area-inset-bottom));transform:translateX(-50%);pointer-events:none}
+nav{display:flex;padding:7px;gap:5px;border-radius:28px;pointer-events:auto;background:#fffaf0f7}
+nav button{width:clamp(74px,10vw,104px);height:83px;align-content:center;gap:4px;border-radius:21px;font-size:14px;font-weight:600;letter-spacing:.08em;color:#644b35}
+.cat{width:62px;height:45px;transition:transform .25s cubic-bezier(.3,.4,.3,1.8)}
+nav button[aria-pressed=true]{color:#844315;background:#ffdfae;box-shadow:inset 0 0 0 1.5px #efa34b}
+.tips{display:flex;align-items:center;gap:15px;font-size:14px;font-weight:600;letter-spacing:.04em;color:#fffdf7;white-space:nowrap;filter:drop-shadow(0 1px 3px #3e2108d9)}
+.tips span{display:flex;align-items:center;gap:7px}
+.tips i{width:3px;height:3px;background:currentColor;border-radius:50%}
+.tips svg:not(.cat){width:19px;height:19px}
+#status{position:fixed;text-align:center;left:50%;top:48%;transform:translate(-50%,-50%);white-space:nowrap;padding:12px 20px;border-radius:24px;font-size:14px;pointer-events:none}
+.ready #status{top:10%;opacity:0;transition:opacity .25s}
+.ready #status.show{opacity:1}
+body:not(.ready) :is(.rail,.dock,.actions){opacity:0;pointer-events:none;visibility:hidden}
+.heart{color:#ff8067;position:absolute;width:26px;height:26px;animation:float 1.22s ease-out forwards;filter:drop-shadow(0 1px 3px #c65b3833)}
+.heart svg:not(.cat){width:100%;height:100%;fill:currentColor;stroke:#ffeed9;stroke-width:1.15}
+@keyframes float{0%{transform:translate(-50%,-55%) scale(.25);opacity:0}20%{opacity:1;transform:translate(-50%,-120%) scale(1.1)}100%{opacity:0;transform:translate(var(--drift),-420%) scale(.72) rotate(var(--angle))}}
+@media(hover:hover){
+ .actions button:hover,.rail button:hover{background:#fff5e2;transform:translateY(-1px)}
+ nav button[aria-pressed=false]:hover{background:#f5ecda}
+ nav button:hover .cat{transform:translateY(-3px)}
+}
+button:active{transform:scale(.94)}
+@media(max-width:700px){
+ :root{--button:40px;--margin:16px}
+ header{top:max(18px,env(safe-area-inset-top))}
+ h1{font-size:21px;gap:8px;letter-spacing:.05em}
+ h1 img{width:27px;height:27px}
+ .actions{gap:8px}
+ svg:not(.cat){width:20px;height:20px}
+ .rail{top:max(80px,calc(env(safe-area-inset-top) + 54px));transform:none;display:flex;padding:0;border:none}
+ .rail button+button:before{width:1px;height:16px;top:12px;left:0}
+ .dock{bottom:max(20px,env(safe-area-inset-bottom));gap:13px}
+ .tips{font-size:13px;gap:12px}
+ nav{padding:5px;gap:3px;border-radius:24px}
+ nav button{width:min(21vw,88px);height:76px;font-size:13px;border-radius:18px;gap:2px}
+ .cat{width:56px;height:41px}
+ .ready #status{top:19%}
+}
+@media(max-height:580px) and (orientation:landscape){
+ :root{--button:38px;--margin:16px}
+ .actions{gap:7px}
+ .rail{transform:none;display:flex;top:auto;bottom:16px;right:auto;left:max(16px,env(safe-area-inset-left));padding:0}
+ .rail button+button:before{width:1px;height:16px;top:11px;left:0}
+ header{top:14px}
+ h1{font-size:20px;gap:6px}
+ h1 img{width:23px;height:23px}
+ .dock{bottom:12px;right:max(16px,env(safe-area-inset-right));transform:none;left:auto}
+ nav{display:grid;grid-template-columns:1fr 1fr;padding:4px;gap:3px;border-radius:20px}
+ nav button{width:63px;height:58px;font-size:12px;gap:0;border-radius:16px}
+ .cat{width:48px;height:35px}
+ .tips{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.heart{animation-duration:.5s}}
+button[hidden]{display:none}
