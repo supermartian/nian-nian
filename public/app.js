@@ -1,10 +1,11 @@
+import {setLabel,setText,text} from './language.js'
 import {createRenderer} from './renderer.js'
 import {closure} from './blink.js'
 import {BellyRoll} from './roll.js'
 
 const $=id=>document.getElementById(id)
 const canvas=$('stage'), status=$('status')
-const petTip=$('pet-tip'), defaultTip=petTip.textContent
+const petTip=$('pet-tip')
 const poses=Array.from(document.querySelectorAll('[data-pose]'))
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
@@ -17,14 +18,16 @@ let renderer,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
 let pinch=0,anim=null,previous=0,strokeTime=0,frameCount=0,spent=0
 const pointers=new Map()
 const maxDetail=matchMedia('(pointer:coarse)').matches?240000:380000
-const title=(el,msg)=>{el.setAttribute('aria-label',msg);el.title=msg}
 const now=()=>performance.now()*.001
 
 function note(message){
   clearTimeout(timeout)
-  status.textContent=message
+  setText(status,message)
   status.classList.add('show')
-  timeout=setTimeout(()=>status.classList.remove('show'),1500)
+  timeout=setTimeout(()=>{
+    status.classList.remove('show')
+    setText(status,'')
+  },1500)
 }
 function fit(){
   const w=canvas.clientWidth, h=canvas.clientHeight
@@ -130,13 +133,13 @@ $('reset').onclick=reset
 $('camera').onclick=()=>{
   renderer.draw({...scene,dt:0,strands:450000})
   canvas.toBlob(blob=>{
-    if(!blob)return note('照片保存失败')
+    if(!blob)return note('photoFailed')
     const a=document.createElement('a')
     a.href=URL.createObjectURL(blob)
-    a.download='黏黏-'+Date.now()+'.png'
+    a.download=text('name')+'-'+Date.now()+'.png'
     a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),30000)
-    note('照片已生成')
+    note('photoReady')
   })
 }
 const full=$('expand')
@@ -144,11 +147,11 @@ if(!document.fullscreenEnabled)full.hidden=true
 full.onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen()
     else await document.documentElement.requestFullscreen()}
-  catch{note('当前浏览器不支持全屏')}
+  catch{note('noFullscreen')}
 }
 document.addEventListener('fullscreenchange',()=>{
   document.body.classList.toggle('expanded',!!document.fullscreenElement)
-  title(full,document.fullscreenElement?'退出全屏':'全屏')
+  setLabel(full,document.fullscreenElement?'collapse':'expand')
 })
 window.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||!renderer)return
@@ -181,7 +184,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden)cancelInput()
   previous=0
 })
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();note('画面恢复中…')})
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();note('restoring')})
 canvas.addEventListener('webglcontextrestored',()=>location.reload())
 
 function frame(ms){
@@ -198,7 +201,7 @@ function frame(ms){
   }
   const contact=!!scene.touch||spaceDown, wasUp=scene.roll.bellyUp
   scene.roll.step(dt,contact,scene.weights,scene.yaw)
-  if(scene.roll.bellyUp!==wasUp)petTip.textContent=scene.roll.bellyUp?'摸摸肚皮和肉垫':defaultTip
+  if(scene.roll.bellyUp!==wasUp)setText(petTip,scene.roll.bellyUp?'belly':'pet')
   const petting=contact||time<petUntil
   scene.pet+=(Number(!!petting)-scene.pet)*smooth(petting?9:3.8)
   scene.blink=closure(scene.t,scene.pet)
@@ -233,11 +236,11 @@ try{
   scene.strands=maxDetail
   window.addEventListener('resize',fit)
   document.body.classList.add('ready')
-  status.textContent=''
+  setText(status,'')
   fit()
   frame(performance.now())
 }catch(error){
   console.error(error)
   document.body.classList.remove('ready')
-  status.textContent='未能加载黏黏，请检查网络或 WebGL 2 支持'
+  setText(status,'failed')
 }

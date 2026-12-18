@@ -18,7 +18,7 @@ try{
   const click=label=>page.getByRole('button',{name:label,exact:true}).click()
   await page.goto(site)
   await page.waitForSelector('.ready')
-  assert.deepEqual(await page.locator('.actions button').evaluateAll(buttons=>buttons.map(b=>b.id)),['camera','expand'])
+  assert.deepEqual(await page.locator('.actions button').evaluateAll(buttons=>buttons.map(b=>b.id)),['language','camera','expand'])
   await snap('sit')
   const fps=await page.evaluate(()=>new Promise(resolve=>{
     let start=performance.now(),frames=0

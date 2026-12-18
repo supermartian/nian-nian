@@ -1,6 +1,6 @@
 # 黏黏 · Niannian
 
-[**在线摸摸黏黏**](https://niannian-cat.pages.dev/)　·　[360° 环绕](preview/tour.webp)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[竖屏背面](preview/rear.webp)
+[**在线摸摸黏黏**](https://niannian-cat.pages.dev/?lang=zh)　·　[**Pet Niannian in English**](https://niannian-cat.pages.dev/?lang=en)　·　[360° 环绕](preview/tour.webp)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[竖屏背面](preview/rear.webp)
 
 黏黏是一只左耳剪过一角的三花猫。按住她的额头往后摸，毛发会顺着手指弯下去，眼睛慢慢合上。持续约 **2.3 秒**，她就会侧躺、收起前爪，翻过来露出肚皮。
 
@@ -11,6 +11,8 @@
 | ![黏黏把前爪收进胸下](preview/loaf.webp) | ![黏黏竖着尾巴站立](preview/stand.webp) | ![黏黏向前迈步](preview/walk.webp) |
 
 ## 操作
+
+点击右上角的 **EN / 中文** 即时切换语言，保留当前镜头和姿势。首页默认中文，浏览器会记住手动选择。分享链接时，`?lang=en` 或 `?lang=zh` 优先于浏览器保存的偏好。
 
 | 动作 | 鼠标或触屏 | 键盘 |
 |---|---|---|
@@ -124,6 +126,7 @@ npm install --no-save --package-lock=false playwright
 node tests/eyelids.cjs
 node tests/mobile.cjs
 node tests/browser.cjs
+node tests/language.cjs
 node tests/roll.cjs
 node tests/reflex.cjs
 node tests/room.cjs

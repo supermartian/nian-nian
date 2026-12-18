@@ -7,41 +7,47 @@
   <title>黏黏 · 摸摸三花猫</title>
   <link rel="icon" href="paw.svg">
   <link rel="stylesheet" href="style.css">
+  <!-- Localize the loading screen before the rendering modules arrive. -->
+  <script type="module" src="language.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <canvas id="stage" aria-label="三花猫黏黏。按住猫咪轻抚，拖动空白处旋转，滚轮缩放。方向键转动，长按或按住空格摸猫可让黏黏翻身，轻碰肉垫会缩爪，数字键切换姿势。" tabindex="0"></canvas>
+  <canvas id="stage" data-label="stage" tabindex="0"></canvas>
   <div class="light"></div>
   <header>
-    <h1><img src="paw.svg" width="34" height="34" alt="">黏黏</h1>
+    <h1><img src="paw.svg" width="34" height="34" alt=""><span data-text="name">黏黏</span></h1>
     <div class="actions">
-      <button id="camera" aria-label="拍照保存" title="拍照保存">
+      <button id="language" lang="en" aria-label="Switch to English" title="Switch to English">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span>EN</span>
+      </button>
+      <button id="camera" data-label="camera">
         <svg viewBox="0 0 24 24"><path d="M2.2 9q0-2.2 2.2-2.2h2.4L8.6 4h6.8l1.8 2.8h2.4q2.2 0 2.2 2.2v9q0 2-2.2 2H4.4q-2.2 0-2.2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
       </button>
-      <button id="expand" aria-label="全屏" title="全屏">
+      <button id="expand" data-label="expand">
         <svg viewBox="0 0 24 24"><path class="out" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path class="in" d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/></svg>
       </button>
     </div>
   </header>
-  <div class="rail" role="group" aria-label="视角">
-    <button id="plus" aria-label="放大" title="放大"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
-    <button id="minus" aria-label="缩小" title="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-    <button id="reset" aria-label="重置视角" title="重置视角"><svg viewBox="0 0 24 24"><path d="M3.5 10A8.6 8.6 0 1 1 5 17M3.5 4v6h6"/></svg></button>
+  <div class="rail" role="group" data-label="view">
+    <button id="plus" data-label="plus"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button id="minus" data-label="minus"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="reset" data-label="reset"><svg viewBox="0 0 24 24"><path d="M3.5 10A8.6 8.6 0 1 1 5 17M3.5 4v6h6"/></svg></button>
   </div>
   <div class="dock">
     <div class="tips">
-      <span><svg viewBox="0 0 24 24"><path d="M8 13V5a1.6 1.6 0 0 1 3.2 0v6-2a1.5 1.5 0 0 1 3 0v2-1a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v3a6.8 6.8 0 0 1-7 7c-3 0-4.6-1.4-6-3.3L3 13.3c-.9-1.6 1-3.2 2.4-2Z"/></svg><span id="pet-tip">摸一会儿，等她翻身</span></span>
+      <span><svg viewBox="0 0 24 24"><path d="M8 13V5a1.6 1.6 0 0 1 3.2 0v6-2a1.5 1.5 0 0 1 3 0v2-1a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v3a6.8 6.8 0 0 1-7 7c-3 0-4.6-1.4-6-3.3L3 13.3c-.9-1.6 1-3.2 2.4-2Z"/></svg><span id="pet-tip" data-text="pet"></span></span>
       <i></i>
-      <span><svg viewBox="0 0 24 24"><path d="M7 8C-1 9-1 15 9 16.6M6 13l3.5 3.6L5 19M14 7q8 .8 8 4.8 0 3.3-8 4.5M18 4l-4.2 3L17 10"/></svg>拖动空白处旋转</span>
+      <span><svg viewBox="0 0 24 24"><path d="M7 8C-1 9-1 15 9 16.6M6 13l3.5 3.6L5 19M14 7q8 .8 8 4.8 0 3.3-8 4.5M18 4l-4.2 3L17 10"/></svg><span data-text="rotate"></span></span>
     </div>
-    <nav aria-label="姿势">
-      <button aria-pressed="true" data-pose="0"><svg class="cat"><use href="poses.svg#sit"/></svg>坐下</button>
-      <button aria-pressed="false" data-pose="1"><svg class="cat"><use href="poses.svg#loaf"/></svg>揣手</button>
-      <button aria-pressed="false" data-pose="3"><svg class="cat"><use href="poses.svg#stand"/></svg>站立</button>
-      <button aria-pressed="false" data-pose="2"><svg class="cat"><use href="poses.svg#walk"/></svg>走路</button>
+    <nav data-label="poses">
+      <button aria-pressed="true" data-pose="0"><svg class="cat"><use href="poses.svg#sit"/></svg><span data-text="sit"></span></button>
+      <button aria-pressed="false" data-pose="1"><svg class="cat"><use href="poses.svg#loaf"/></svg><span data-text="loaf"></span></button>
+      <button aria-pressed="false" data-pose="3"><svg class="cat"><use href="poses.svg#stand"/></svg><span data-text="stand"></span></button>
+      <button aria-pressed="false" data-pose="2"><svg class="cat"><use href="poses.svg#walk"/></svg><span data-text="walk"></span></button>
     </nav>
   </div>
-  <div id="status" role="status">黏黏正在晒太阳…</div>
+  <div id="status" role="status" data-text="loading">黏黏正在晒太阳…</div>
   <div id="hearts" aria-hidden="true"></div>
 </body>
 </html>
