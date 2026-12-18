@@ -27,8 +27,8 @@
 仓库已包含可直接部署的静态文件。浏览器需要支持 WebGL 2 和 WebAssembly SIMD。运行时无需安装 npm 包。
 
 ```sh
-git clone https://github.com/supermartian/niannian-cat.git
-cd niannian-cat
+git clone https://github.com/supermartian/nian-nian.git
+cd nian-nian
 python3 -m http.server 8797 --bind 127.0.0.1 --directory public
 ```
 
