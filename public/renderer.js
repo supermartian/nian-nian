@@ -210,6 +210,15 @@ export async function createRenderer(canvas){
     garden:9,windowLight:10,interior:11,
     brush:[0,0,0,0],stroke:[0,-.8,0],uFaceFrame:new Float32Array(9)}
   const drawRoom=makeRoom(g,{u,vao,target,furniture,sun})
+  let retro,loading
+  function prepareRetro(){
+    // Load the optional mesh, atlas and programs together on first use.
+    return loading??=Promise.all([import('./retro.js'),binary('retro.bin'),picture('retro.webp')])
+      .then(([{makeRetro},mesh,atlas])=>{
+        retro=makeRetro(g,{program,vao,target,texture,u,padData,lines,
+          pawsVAO:()=>vao(padData,20,layout)},mesh,atlas)
+      }).catch(error=>{loading=null;throw error})
+  }
   function pick(x,y,press=false){
     const [a,b,c]=u.lens
     const ray=unit(add(add(u.front.map(t=>-t),u.right,(2*x-1)*a),u.up,(1-2*y-c)*b))
@@ -297,6 +306,10 @@ export async function createRenderer(canvas){
       else u.brush[3]*=.65
       u.stroke=add(u.right.map(x=>x*s.touch.dx),u.up,-s.touch.dy)
     }else u.brush[3]=min(pet,u.brush[3])
+    if(s.retro&&retro){
+      retro(w,h)
+      return !!hit
+    }
     u.density=min(1.65,Math.sqrt(320000/strands))
 
     g.enable(g.DEPTH_TEST)
@@ -346,7 +359,7 @@ export async function createRenderer(canvas){
     g.bindVertexArray(null)
     return !!hit
   }
-  return {draw,pick,strandStep,release:()=>reflex.release()}
+  return {draw,pick,prepareRetro,strandStep,release:()=>reflex.release()}
 }
 
 function makeRoom(g,{u,vao,target,furniture,sun}){

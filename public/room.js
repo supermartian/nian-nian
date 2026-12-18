@@ -73,10 +73,13 @@ function lantern(g){
   g.shadow(0,0,.215,.215,.57)
 }
 
-export function interior(){
-  const g=geometry()
+export function interior(low=false){
+  const g=geometry(low)
   // Continue the flooring behind the camera-side cutaway for low, wide shots.
-  g.surface(1,1,(u,v)=>[(u-.5)*24,0,(v-.5)*24],0xffffff,7)
+  // Subdivide close to the cat to limit affine texture warp. The last
+  // ring extends beneath the distant scenery at the cutaway.
+  const floor=t=>low&&t>0&&t<1?(t-.5)*4.5:(t-.5)*24
+  g.surface(low?32:1,low?32:1,(u,v)=>[floor(u),0,floor(v)],0xffffff,7)
 
   // Plaster and baseboards. Make actual openings rather than painting windows.
   g.box(.695,1.21,-1.65,2.31,2.44,.1,plaster,9)
@@ -100,7 +103,7 @@ export function interior(){
     linen(g,1.245,.103,.441,7)
   })
   // Curved garden cyclorama beyond the veranda, open above the glazing.
-  g.surface(56,1,(u,v)=>{
+  g.surface(low?24:56,low?4:1,(u,v)=>{
     const a=u*PI*2
     return [3.48*sin(a),-.61+3.62*v,3.48*cos(a)]
   },0xffffff,12)

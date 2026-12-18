@@ -10,7 +10,7 @@ const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x]
 const tau=2*PI
 const distinct=(a,b)=>abs(a[0]-b[0])+abs(a[1]-b[1])+abs(a[2]-b[2])>1e-8
 
-export function geometry(){
+export function geometry(low=false){
   const vertices=[],triangles=[],decals=[]
   let frame=[0,0,0,1,0]
   function transform(x,y,z){
@@ -25,6 +25,14 @@ export function geometry(){
   }
 
   function surface(n,m,fn,color,mat=0){
+    // Keep the same profiles and group transforms, but sample only the
+    // silhouettes for the small raster. Floor and garden use their own grid.
+    if(low&&mat!==7&&mat!==12){
+      if(mat===8){n=Math.ceil(n/6);m=min(3,m)}
+      else if(mat===6){n=min(4,n);m=min(2,m)}
+      else if(mat===5){n=min(n,n>=48?12:6);m=min(m,6)}
+      else {n=min(n,n>40?14:7);m=min(m,6)}
+    }
     const start=vertices.length/12, row=n+1, samples=[]
     const rgb=[color>>16&255,color>>8&255,color&255].map(k=>k/255)
     const indices=mat===10?decals:triangles
@@ -49,7 +57,7 @@ export function geometry(){
 
   function box(x,y,z,w,h,d,color,mat=0,r=0){
     const size=[w/2,h/2,d/2]
-    r=min(r,.98*min(...size))
+    r=low?0:min(r,.98*min(...size))
     const steps=r?3:1
     const grid=(t,s)=>t===0?-s:t===1?s:(t<.5?-1:1)*(s-r)
     for(let i=0;i<3;i++)for(const sign of [-1,1]){
@@ -83,6 +91,8 @@ export function geometry(){
     },color,mat)
   }
   function rod(a,b,r0,r1,color,mat=0,n=10){
+    if(low&&max(r0,r1)<.005)return
+    if(low)n=min(n,5)
     const axis=norm(sub(b,a))
     const ax=norm(cross(axis,abs(axis[1])<.95?[0,1,0]:[1,0,0])),az=cross(axis,ax)
     surface(n,1,(u,v)=>{

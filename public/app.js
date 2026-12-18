@@ -15,6 +15,8 @@ const scene={...home,weights:[1,0,0,0],pet:0,blink:0,lookX:0,lookY:0,t:0,
   touch:null,fit:.6,shift:.14,strands:350000,reframe:true,roll:new BellyRoll(),reduced}
 let spaceDown=false
 let renderer,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
+const retro=$('retro')
+let wantsRetro=new URLSearchParams(location.search).get('style')==='ps1',styleRequest=0
 let pinch=0,anim=null,previous=0,strokeTime=0,frameCount=0,spent=0
 const pointers=new Map()
 const maxDetail=matchMedia('(pointer:coarse)').matches?240000:380000
@@ -29,6 +31,30 @@ function note(message){
     setText(status,'')
   },1500)
 }
+async function setRetro(on){
+  const request=++styleRequest
+  wantsRetro=on
+  if(on){
+    retro.setAttribute('aria-busy','true')
+    try{await renderer.prepareRetro()}
+    catch(error){
+      if(request!==styleRequest)return
+      console.error(error)
+      wantsRetro=false
+      note('retroFailed')
+    }
+  }
+  if(request!==styleRequest)return
+  retro.removeAttribute('aria-busy')
+  scene.retro=wantsRetro
+  retro.setAttribute('aria-pressed',String(scene.retro))
+  document.body.classList.toggle('retro',scene.retro)
+  const url=new URL(location.href)
+  if(scene.retro)url.searchParams.set('style','ps1')
+  else url.searchParams.delete('style')
+  history.replaceState(history.state,'',url)
+}
+retro.onclick=()=>setRetro(!wantsRetro)
 function fit(){
   const w=canvas.clientWidth, h=canvas.clientHeight
   const ratio=Math.min(2,Math.max(1.35,devicePixelRatio),Math.sqrt(3.5e6/(w*h)))
@@ -162,6 +188,7 @@ window.addEventListener('keydown',e=>{
   else if(key==='+'||key==='=')zoom(camera.zoom*1.14)
   else if(key==='-')zoom(camera.zoom/1.14)
   else if(key==='0'||key.toLowerCase()==='r')reset()
+  else if(key.toLowerCase()==='p'){if(!e.repeat)retro.click()}
   else if(key===' '&&e.target.tagName!=='BUTTON'){
     spaceDown=true
     if(!e.repeat){petUntil=now()+1.25;heart(.54,.3)}
@@ -214,7 +241,7 @@ function frame(ms){
     scene[key]+=d*smooth(17)
   }
   // Reduce fill on sustained slow frames; retain a stable prefix of the same roots.
-  if(previous&&!document.hidden&&scene.t>1.2){
+  if(previous&&!scene.retro&&!document.hidden&&scene.t>1.2){
     spent+=dt
     if(++frameCount===36){
       const ms=spent/36*1000
@@ -233,10 +260,11 @@ function frame(ms){
 
 try{
   renderer=await createRenderer(canvas)
+  if(wantsRetro)await setRetro(true)
   scene.strands=maxDetail
   window.addEventListener('resize',fit)
   document.body.classList.add('ready')
-  setText(status,'')
+  if(!status.classList.contains('show'))setText(status,'')
   fit()
   frame(performance.now())
 }catch(error){

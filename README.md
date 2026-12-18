@@ -1,6 +1,6 @@
 # 黏黏 · Niannian
 
-[**在线摸摸黏黏**](https://niannian-cat.pages.dev/?lang=zh)　·　[**Pet Niannian in English**](https://niannian-cat.pages.dev/?lang=en)　·　[360° 环绕](preview/tour.webp)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[竖屏背面](preview/rear.webp)
+[**在线摸摸黏黏**](https://niannian-cat.pages.dev/?lang=zh)　·　[**Pet Niannian in English**](https://niannian-cat.pages.dev/?lang=en)　·　[**PS1 画面**](https://niannian-cat.pages.dev/?style=ps1)　·　[360° 环绕](preview/tour.webp)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[竖屏背面](preview/rear.webp)
 
 黏黏是一只左耳剪过一角的三花猫。按住她的额头往后摸，毛发会顺着手指弯下去，眼睛慢慢合上。持续约 **2.3 秒**，她就会侧躺、收起前爪，翻过来露出肚皮。
 
@@ -23,8 +23,21 @@
 | 缩放 | 滚轮、双指捏合或右侧加减按钮 | `+` / `-` |
 | 重置视角 | 右侧回转箭头 | `R` / `0` |
 | 切换姿势 | 点底部的猫 | `1` 坐下、`2` 揣手、`3` 站立、`4` 走路 |
+| 切换原版与 PS1 画面 | 点右上角的 **PS1** | `P` |
 
 右上角的相机可保存不带界面的 PNG。走路使用原地四足循环。
+
+### PS1 画面
+
+[![低多边形的黏黏走过窗前，镜头从正面转到侧面](preview/ps1.webp)](https://niannian-cat.pages.dev/?style=ps1)
+
+点 **PS1** 或按 **P** 可随时切回原画面。两种画面共用镜头、动作和触摸状态，翻身或缩爪时也能切换。分享时可直接打开[中文版](https://niannian-cat.pages.dev/?style=ps1&lang=zh)或[英文版](https://niannian-cat.pages.dev/?style=ps1&lang=en)。低模和贴图在首次启用时加载。
+
+[低模生成器](tools/retro.py)按坐下、揣手、行走和左右翻身五种姿态计算简化误差，把身体从 92,397 个三角面降到 2,048 个。1,026 个顶点直接跟随原模型的蒙皮，脸、剪耳和趾垫中心优先保留。三花斑纹重新烘焙到 512 × 512 贴图。肉垫和胡须单独绘制。客厅实体从 93,472 个三角面降到 14,569 个。
+
+[WebGL 渲染器](public/retro.js)在 4∶3 下使用 320 × 240 画面，宽屏与竖屏按比例调整。参照 [PS1 GTE 的屏幕坐标计算](https://psx-spx.consoledev.net/geometrytransformationenginegte/#gte-coordinate-calculation-commands)，投影后的顶点落到整数像素。缓慢转动镜头时，相邻顶点先后跨过像素边界，耳尖和胡须的轮廓会逐格跳动。固定姿态和镜头时，轮廓保持稳定。
+
+贴图采用[仿射插值](https://www.copetti.org/writings/consoles/playstation/#textures)和最近邻采样，倾斜的木地板分段铺设，控制纹理变形幅度。顶点光照按 Gouraud 方式插值，再按 [PS1 GPU 的 4 × 4 抖色矩阵](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/)量化到每通道 5 位，最后以最近邻放大。为避免翻身时前后爪遮挡错乱，保留 WebGL 深度缓冲和动态阴影。操作界面按屏幕原分辨率显示。
 
 ### 窗边的 3D 客厅
 
@@ -102,7 +115,7 @@ python3 -m pip install -r requirements.txt
 ./build.sh
 ```
 
-`./build.sh --geometry` 只重建 Wasm、网格和姿态修正，跳过毛色和眼睑贴图。可用环境变量 `ZIG`、`PYTHON` 和 `CXX` 指定编译器或解释器。基础网格和原始 UV 贴图在 [assets/](assets/)，生成素材与提示词在 [art/](art/)。重建不需要调用图像生成服务。原始私人照片未入库。
+`./build.sh --geometry` 重建 Wasm、网格和姿态修正，沿用已有的毛色和眼睑贴图。两种构建都会在最后生成 PS1 模型和贴图，也可以单独运行 `python3 tools/retro.py`。可用环境变量 `ZIG`、`PYTHON` 和 `CXX` 指定编译器或解释器。基础网格和原始 UV 贴图在 [assets/](assets/)，生成素材与提示词在 [art/](art/)。重建不需要调用图像生成服务。原始私人照片未入库。
 
 ## 验证
 
@@ -130,9 +143,10 @@ node tests/language.cjs
 node tests/roll.cjs
 node tests/reflex.cjs
 node tests/room.cjs
+node tests/retro.cjs
 ```
 
-浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。客厅测试检查 48 个视角的边缘覆盖、地板、窗景与 WebGL 状态。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
+浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。客厅测试在两种画面下各检查 48 个视角的边缘覆盖、地板、窗景与 WebGL 状态。PS1 测试读回实际像素，检查整数倍放大、RGB555 色阶、静帧稳定性、缩爪与切回原画面的逐像素一致性。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
 
 复测性能时，浏览器从本地文件加载两个版本，无需启动服务器。
 

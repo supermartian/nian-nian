@@ -27,7 +27,7 @@ float influence(vec3 p){
   return brush.w*exp2(-780.*dot(d,d));
 }
 `
-const samples = `
+export const samples = `
 uniform sampler2D samples;
 ivec2 offset3(int i){return ivec2(3*(i&255),i>>8);}
 vec3 pos(int i){return texelFetch(samples,offset3(i),0).xyz;}

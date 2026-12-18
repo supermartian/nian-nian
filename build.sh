@@ -15,3 +15,4 @@ if [ "${1:-}" != --geometry ]; then
     "$py" tools/coat.py
     cwebp -quiet -q 97 -crop 256 464 736 352 art/lids.png -o public/lids.webp
 fi
+"$py" tools/retro.py

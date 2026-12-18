@@ -3,6 +3,7 @@
 const messages={
   zh:{
     title:'黏黏 · 摸摸三花猫', name:'黏黏',
+    retro:'PS1 复古画面 (P)', retroFailed:'复古画面加载失败，请重试',
     stage:'三花猫黏黏。按住猫咪轻抚，拖动空白处旋转，滚轮或双指缩放。方向键转动，长按或按住空格摸猫可让黏黏翻身，轻碰肉垫会缩爪，数字键 1 至 4 切换姿势。',
     camera:'拍照保存', expand:'全屏', collapse:'退出全屏',
     view:'视角', plus:'放大', minus:'缩小', reset:'重置视角',
@@ -14,6 +15,7 @@ const messages={
   },
   en:{
     title:'Niannian · Pet the Calico Cat', name:'Niannian',
+    retro:'PS1 graphics (P)', retroFailed:'Couldn’t load PS1 graphics. Try again.',
     stage:'Niannian the calico cat. Stroke her or hold Space until she rolls over. Tap a paw pad to make her pull her paw back. Drag the background or use the arrow keys to rotate. Scroll or pinch to zoom. Press 1 to 4 to change poses.',
     camera:'Save photo', expand:'Enter fullscreen', collapse:'Exit fullscreen',
     view:'View controls', plus:'Zoom in', minus:'Zoom out', reset:'Reset view',
