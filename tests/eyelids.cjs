@@ -7,7 +7,8 @@ const base=process.argv[2]||'http://127.0.0.1:8797/'
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
   try {
     const page=await browser.newPage({viewport:{width:1024,height:768},acceptDownloads:true})
-    const changes=['app.js','blink.js','face.js','light.js','renderer.js','groom.wasm','lids.webp','pose.js','roll.js','belly.bin','paws.bin']
+    const changes=['app.js','blink.js','face.js','light.js','renderer.js','groom.wasm','lids.webp','pose.js','roll.js','belly.bin','paws.bin',
+      'geometry.js','room.js','daylight.js','sofa.js','basket.js','sideboard.js','garden.webp','oak.webp']
     const errors=[],responses=new Map()
     page.on('response',r=>{
       const file=new URL(r.url()).pathname.split('/').at(-1)
@@ -42,6 +43,6 @@ const base=process.argv[2]||'http://127.0.0.1:8797/'
     await wait(1300)
     await page.screenshot({path:'build/reopen.png'})
     assert.deepEqual(errors,[])
-    console.log('Verified production-matched shaders, skinning, lid texture, close, release and capture')
+    console.log('Verified room assets, shaders, skinning, lid texture, close, release and capture')
   } finally {await browser.close()}
 })()

@@ -2,7 +2,8 @@
 
 - [Grab3D Tabby Cat](https://grab3d.com/models/animals/cat/) 提供基础静态猫模型和纹理，上游项目将这两项素材标为 CC0。见 [Another Sixth Floor 的来源记录](https://github.com/supermartian/neon-demo/blob/main/sixth-floor/CREDITS.md)。
 - [Tabby.skin](assets/Tabby.skin) 和 [Tabby.jpg](assets/Tabby.jpg) 是从 *Another Sixth Floor* 制作工程沿用的网格、骨架权重和贴图。本仓库在其基础上调整了脸型、耳廓、尾部权重、姿态及毛色。
-- [毛色](art/fur-prompt.txt)、[脸部](art/face-prompt.txt)、[眼睑](art/lids-prompt.txt)和[室内背景](art/room-prompt.txt)使用 ImageGen 制作。背景成品见 [room.webp](public/room.webp)。[预览图](preview/)来自浏览器的实时渲染。
+- [毛色](art/fur-prompt.txt)、[脸部](art/face-prompt.txt)和[眼睑](art/lids-prompt.txt)使用 ImageGen 制作。[预览图](preview/)来自浏览器的实时渲染。
+- [客厅](public/room.js)和家具使用程序化网格。内置 ImageGen 生成的[橡木材质](public/oak.webp)和[庭院远景](public/garden.webp)分别用于室内木面和窗外弧形背景，保留了[木纹提示词](art/oak-prompt.txt)与[庭院提示词](art/garden-prompt.txt)。旧版[室内背景](art/room.webp)及其[提示词](art/room-prompt.txt)仅作美术参考。
 
 ## Another Sixth Floor
 

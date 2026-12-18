@@ -1,13 +1,13 @@
 // WebGL 2 passes. Positions and brush coordinates share the model's metre scale.
 import {faceGLSL,bareGLSL} from './face.js'
 
-const pre = `#version 300 es
+export const pre = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 precision highp sampler2DShadow;
 `
-const view = `
+export const view = `
 uniform vec3 eye, right, up, front, light;
 uniform vec4 lens; // half-angle slopes, optical centre in NDC, world size of a pixel at unit depth
 uniform vec4 brush;
@@ -61,8 +61,7 @@ void main(){
 }`
 export const room = pre+view+`
 in vec2 uv;
-uniform sampler2D backdrop, footprint, shade;
-uniform vec3 crop;
+uniform sampler2D interior, footprint, shade;
 out vec4 pixel;
 vec3 soft(sampler2D tex,vec2 st,float level){
   vec2 d=exp2(level)*vec2(.57,.23)/512.;
@@ -71,16 +70,19 @@ vec3 soft(sampler2D tex,vec2 st,float level){
           textureLod(tex,st+e,level).rgb+textureLod(tex,st-e,level).rgb)*.25;
 }
 void main(){
-  vec2 coord=(uv-.5)*vec2(crop.x,-crop.y)+vec2(.5,.5+crop.z);
-  // Higher elevations reveal the near floor, keeping the wall out
-  // of the overhead view while retaining the light patch on the left.
-  float overhead=smoothstep(.22,.92,front.y);
-  coord.y=mix(coord.y,.73+(.5-uv.y)*.41,overhead);
-  vec3 color=texture(backdrop,coord).rgb;
+  // Focus on the cat. Composite the room before drawing the sharp coat.
+  float radius=texture(interior,uv).a*.010;
+  vec2 size=vec2(textureSize(interior,0));
+  float lod=max(0.,log2(max(1.,radius*size.y*.92)));
+  vec2 d=vec2(.47,.18)*radius, e=vec2(-d.y,d.x);
+  d.x*=size.y/size.x;e.x*=size.y/size.x;
+  vec3 color=(textureLod(interior,uv+d,lod).rgb+textureLod(interior,uv-d,lod).rgb+
+              textureLod(interior,uv+e,lod).rgb+textureLod(interior,uv-e,lod).rgb)*.25;
   vec2 xy=uv*2.-1.;
   vec3 ray=-front+right*xy.x*lens.x+up*(xy.y-lens.z)*lens.y;
   if(ray.y<-.00001){
     vec2 p=(eye-ray*(eye.y/ray.y)).xz;
+    if(dot(p,p)>.89){pixel=vec4(color,1.);return;}
     vec2 f=p*.94+.5;
     float contact=soft(footprint,f,1.7).r*.46+soft(footprint,f,3.7).g*.34+
                   soft(footprint,f,4.8).g*.40+soft(footprint,f,5.6).b*.38;

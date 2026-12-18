@@ -2,6 +2,8 @@ import {pose} from './pose.js'
 import {smooth} from './roll.js'
 import {whiskers} from './face.js'
 import * as shader from './light.js'
+import {interior} from './room.js'
+import * as daylight from './daylight.js'
 
 const {sin,cos,max,min}=Math
 const add=(a,b,s=1)=>a.map((v,i)=>v+s*b[i])
@@ -51,17 +53,19 @@ export async function createRenderer(canvas){
   if(!g)throw Error('WebGL 2 不可用')
   const jobs=Promise.all([
     binary('groom.wasm').then(bytes=>WebAssembly.instantiate(bytes)),
-    binary('calico.skin'),picture('coat.webp'),picture('room.webp'),
+    binary('calico.skin'),picture('coat.webp'),picture('oak.webp'),picture('garden.webp'),
     binary('fold.bin'),binary('norm.bin'),picture('lids.webp'),binary('belly.bin'),binary('paws.bin')
   ])
   const visibility=program(g,shader.visibilityVS,shader.depth)
   const mask=program(g,shader.visibilityVS,shader.mask)
+  const furniture=program(g,daylight.roomVS,daylight.roomFS)
+  const sun=program(g,daylight.sunVS,shader.depth)
   const background=program(g,shader.quad,shader.room)
   const base=program(g,shader.baseVS,shader.baseFS)
   const pads=program(g,shader.padVS,shader.padFS)
   const fur=program(g,shader.hairVS,shader.hairFS)
   const vibrissa=program(g,shader.whiskerVS,shader.whiskerFS)
-  const [{instance},mesh,coat,room,folds,normals,lids,shoulders,paws]=await jobs
+  const [{instance},mesh,coat,oak,garden,folds,normals,lids,shoulders,paws]=await jobs
   const wasm=instance.exports, heap=wasm.memory.buffer
   const [vertices,count]=new Uint32Array(mesh,0,2)
   const [padVertices,padCount]=new Uint32Array(paws,0,2)
@@ -92,14 +96,17 @@ export async function createRenderer(canvas){
     g.texParameteri(tex,g.TEXTURE_MIN_FILTER,mips>1?g.LINEAR_MIPMAP_LINEAR:filter)
     return id
   }
-  function image(unit,b){
+  function image(unit,b,wrap=false){
     texture(unit,[b.width,b.height],g.RGBA8,g.LINEAR,1+Math.floor(Math.log2(max(b.width,b.height))))
+    if(wrap){
+      g.texParameteri(tex,g.TEXTURE_WRAP_S,g.MIRRORED_REPEAT)
+      g.texParameteri(tex,g.TEXTURE_WRAP_T,g.MIRRORED_REPEAT)
+    }
     g.texSubImage2D(tex,0,0,0,g.RGBA,g.UNSIGNED_BYTE,b)
     g.generateMipmap(tex)
     b.close()
   }
-  const ratio=room.width/room.height
-  image(0,coat);image(1,room);image(7,lids)
+  image(0,coat);image(1,oak,true);image(7,lids);image(9,garden,true)
   texture(8,[512,128],g.R8)
   g.texSubImage2D(tex,0,0,0,512,128,g.RED,g.UNSIGNED_BYTE,new Uint8Array(paws,soleMap))
   texture(2,[768,256],g.RGBA32F,g.NEAREST)
@@ -154,8 +161,10 @@ export async function createRenderer(canvas){
   const lines=whiskers()
   const whisker=vao(lines,40,[[3,g.FLOAT,0],[3,g.FLOAT,12],[3,g.FLOAT,24],[1,g.FLOAT,36]],1)
   const indexed=()=>g.drawElements(g.TRIANGLES,count,g.UNSIGNED_SHORT,0)
-  const u={coat:0,backdrop:1,samples:2,origins:3,sun:4,footprint:5,shade:6,lids:7,soles:8,
+  const u={coat:0,oak:1,samples:2,origins:3,sun:4,footprint:5,shade:6,lids:7,soles:8,
+    garden:9,windowLight:10,interior:11,
     brush:[0,0,0,0],stroke:[0,-.8,0],uFaceFrame:new Float32Array(9)}
+  const drawRoom=makeRoom(g,{u,vao,target,furniture,sun})
   const aa=g.getContextAttributes().antialias
   function pick(x,y){
     const [a,b,c]=u.lens
@@ -184,7 +193,6 @@ export async function createRenderer(canvas){
     u.front=[dx*cos(tilt),sin(tilt),dz*cos(tilt)]
     u.up=[-dx*sin(tilt),cos(tilt),-dz*sin(tilt)]
     u.right=[dz,0,-dx]
-    u.light=unit(add(add([0,1.2,0],u.right,-1),[dx,0,dz],.48))
     const span=arr=>sum(weights,arr)
     // Fit the animated silhouette to a safe rectangle above the controls.
     // Include depth in the bounds; a raised camera sees more of the back.
@@ -221,11 +229,16 @@ export async function createRenderer(canvas){
       center[k]+=(point+(pad-point)*detail-center[k])*focus
     }
     const dolly=min(zoom,1.56), vf=slope*dolly/zoom
-    u.eye=add(center,u.front,framing[0]/dolly)
+    u.focusDepth=framing[0]/dolly
+    u.eye=add(center,u.front,u.focusDepth)
+    // Even at the lowest angle on a tall screen, keep the lens above the oak.
+    if(u.eye[1]<.045){
+      const pitch=Math.asin((.045-center[1])/u.focusDepth)
+      u.front=[dx*cos(pitch),sin(pitch),dz*cos(pitch)]
+      u.up=[-dx*sin(pitch),cos(pitch),-dz*sin(pitch)]
+      u.eye=add(center,u.front,u.focusDepth)
+    }
     u.lens=[vf*aspect,vf,s.shift*(1-focus),2*vf/h]
-    const cover=1/(1.+.15*max(0,zoom-1)+.4*max(0,tilt-.22))
-    const cy=min(1,ratio/aspect)*cover
-    u.crop=[min(1,aspect/ratio)*cover,cy,min((1-cy)*.49,max(0,tilt-.21)*.34)]
     const hit=s.touch&&pick(s.touch.x,s.touch.y)
     if(s.touch){
       if(hit)u.brush=[...hit,1]
@@ -246,6 +259,7 @@ export async function createRenderer(canvas){
       indexed()
       if(i){g.activeTexture(g.TEXTURE0+unit);g.generateMipmap(tex)}
     }
+    drawRoom(w,h)
     g.bindFramebuffer(g.FRAMEBUFFER,null)
     g.viewport(0,0,w,h)
     g.clear(g.DEPTH_BUFFER_BIT)
@@ -276,4 +290,67 @@ export async function createRenderer(canvas){
     return !!hit
   }
   return {draw,pick}
+}
+
+function makeRoom(g,{u,vao,target,furniture,sun}){
+  const c=cos(.695),s=sin(.695)
+  u.roomBasis=new Float32Array([s,0,-c,0,1,0,c,0,s])
+  u.light=unit([-.99*s+.19*c,.90,.99*c+.19*s])
+  const {vertices,indices,count}=interior()
+  const scene=vao(vertices,48,[[3,g.FLOAT,0],[3,g.FLOAT,12],[3,g.FLOAT,24],[3,g.FLOAT,36]])
+  g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer())
+  g.bufferData(g.ELEMENT_ARRAY_BUFFER,indices,g.STATIC_DRAW)
+  // Furniture and the window mullions are stationary. Bake the directional
+  // shadow once, independently of the moving cat and the orbiting camera.
+  const shadow=target(u.windowLight,1024,true)
+  g.viewport(0,0,shadow.size,shadow.size)
+  g.enable(g.DEPTH_TEST)
+  g.clear(g.DEPTH_BUFFER_BIT)
+  sun(u)
+  g.drawElements(g.TRIANGLES,count,g.UNSIGNED_INT,0)
+
+  const tex=g.TEXTURE_2D, color=g.createTexture()
+  const framebuffer=g.createFramebuffer(), z=g.createRenderbuffer()
+  g.activeTexture(g.TEXTURE0+u.interior)
+  g.bindTexture(tex,color)
+  g.texParameteri(tex,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE)
+  g.texParameteri(tex,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)
+  g.texParameteri(tex,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR)
+  g.texParameteri(tex,g.TEXTURE_MAX_LEVEL,6)
+  g.bindFramebuffer(g.FRAMEBUFFER,framebuffer)
+  g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,tex,color,0)
+  g.bindRenderbuffer(g.RENDERBUFFER,z)
+  g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.RENDERBUFFER,z)
+  let width=0,height=0,previous
+  return (w,h)=>{
+    const scale=min(1,Math.sqrt(1152000/(w*h)))
+    const a=max(1,Math.round(w*scale)),b=max(1,Math.round(h*scale))
+    // Reuse the room across tiny breathing motions. Cat shadows are applied
+    // in a later pass, so they continue to update on every frame.
+    const camera=[...u.front,...u.up,...u.eye,...u.lens,u.focusDepth]
+    if(a===width&&b===height&&camera.every((v,i)=>Math.abs(v-previous[i])<u.lens[3]*.16))return
+    previous=camera
+    g.activeTexture(g.TEXTURE0+u.interior)
+    g.bindFramebuffer(g.FRAMEBUFFER,framebuffer)
+    if(a!==width||b!==height){
+      g.texImage2D(tex,0,g.RGBA8,a,b,0,g.RGBA,g.UNSIGNED_BYTE,null)
+      g.bindRenderbuffer(g.RENDERBUFFER,z)
+      g.renderbufferStorage(g.RENDERBUFFER,g.DEPTH_COMPONENT24,a,b)
+      if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('室内渲染缓冲不可用')
+      width=a;height=b
+    }
+    g.viewport(0,0,a,b)
+    g.clear(g.DEPTH_BUFFER_BIT|g.COLOR_BUFFER_BIT)
+    g.bindVertexArray(scene)
+    furniture(u)
+    g.drawElements(g.TRIANGLES,count,g.UNSIGNED_INT,0)
+    // Leave the focus channel intact when blending the small contact shadows.
+    g.enable(g.BLEND)
+    g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ZERO,g.ONE)
+    g.depthMask(false)
+    g.drawElements(g.TRIANGLES,indices.length-count,g.UNSIGNED_INT,count*4)
+    g.depthMask(true)
+    g.disable(g.BLEND)
+    g.generateMipmap(tex)
+  }
 }

@@ -1,6 +1,6 @@
 # 黏黏 · Niannian
 
-[**在线摸摸黏黏**](https://niannian-cat.pages.dev/)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[手机端背面](preview/rear.webp)
+[**在线摸摸黏黏**](https://niannian-cat.pages.dev/)　·　[360° 环绕](preview/tour.webp)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[竖屏背面](preview/rear.webp)
 
 黏黏是一只左耳剪过一角的三花猫。按住她的额头往后摸，毛发会顺着手指弯下去，眼睛慢慢合上。持续约 **2.3 秒**，她就会侧躺、收起前爪，翻过来露出肚皮。
 
@@ -21,7 +21,15 @@
 | 重置视角 | 右侧回转箭头 | `R` / `0` |
 | 切换姿势 | 点底部的猫 | `1` 坐下、`2` 揣手、`3` 站立、`4` 走路 |
 
-右上角的相机可保存不带界面的 PNG。走路使用原地四足循环，室内背景随镜头俯仰和缩放重新取景。
+右上角的相机可保存不带界面的 PNG。走路使用原地四足循环。
+
+### 窗边的 3D 客厅
+
+[![绕黏黏一圈，依次看到窗边、沙发、猫窝和庭院](preview/tour.webp)](https://niannian-cat.pages.dev/)
+
+拖动空白处可以绕黏黏一周。从窗边转向[沙发](public/sofa.js)，能看到靠垫和针织毯的流苏。绕到背面是[藤编猫窝和毛线球](public/basket.js)，再转回窗边能看到[矮柜和绿萝](public/sideboard.js)。
+
+[客厅](public/room.js)由 60,598 个顶点、93,472 个实体三角面和 50 个接触阴影三角面组成。室内与猫共用相机和固定的[窗光方向](public/daylight.js)。窗外庭院使用弧形远景贴图。镜头拉远时，朝向相机的一侧墙体和家具自动隐藏，俯视时移开天花板。
 
 ### 翻肚皮
 
@@ -81,6 +89,7 @@ node tests/mesh.mjs
 node tests/blink.mjs
 node tests/roll.mjs
 node tests/paws.mjs
+node tests/room.mjs
 ```
 
 网格测试用 1,200 帧覆盖四个姿势和六组过渡，逐样本比对 SIMD 与标量蒙皮。另有 1,314 帧检查左右翻身、落地、触摸命中与起身。眨眼和翻身计时测试覆盖不同帧率、短暂停顿和中途打断。
@@ -93,9 +102,10 @@ node tests/eyelids.cjs
 node tests/mobile.cjs
 node tests/browser.cjs
 node tests/roll.cjs
+node tests/room.cjs
 ```
 
-浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
+浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。客厅测试检查 48 个视角的边缘覆盖、地板、窗景与 WebGL 状态。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
 
 ## 素材来源
 

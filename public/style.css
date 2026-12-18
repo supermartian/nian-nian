@@ -1,6 +1,6 @@
 :root{color-scheme:light;--ink:#483325;--paper:#fffcf4f2;--edge:#fffaf0cc;--shadow:0 4px 16px #60331218,0 1px 3px #62351515;--margin:clamp(18px,2.6vw,40px);--button:46px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;overflow:hidden;background:#dec29e url(room.webp) center/cover no-repeat;color:var(--ink);font-family:ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+body{margin:0;overflow:hidden;background:radial-gradient(ellipse at 40% 32%,#fff2d9,#d9ac7b);color:var(--ink);font-family:ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
 body,#stage,.light,#hearts{position:fixed;inset:0;width:100%;height:100%}
 #stage{touch-action:none;cursor:grab;outline:none;opacity:0;transition:opacity .32s}
 body.ready #stage{opacity:1}
