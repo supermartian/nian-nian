@@ -2,7 +2,7 @@
 
 [**在线摸摸黏黏**](https://niannian-cat.pages.dev/)　·　[面部近景](preview/face.webp)　·　[抚摸时闭眼](preview/closed.webp)　·　[手机端背面](preview/rear.webp)
 
-黏黏是一只左耳剪过一角的三花猫。按住她的额头往后摸，毛发会顺着手指弯下去，眼睛慢慢合上。
+黏黏是一只左耳剪过一角的三花猫。按住她的额头往后摸，毛发会顺着手指弯下去，眼睛慢慢合上。持续约 **2.3 秒**，她就会侧躺、收起前爪，翻过来露出肚皮。
 
 [![坐在窗边的黏黏，点击进入 WebGL 试玩](preview/sit.webp)](https://niannian-cat.pages.dev/)
 
@@ -15,12 +15,21 @@
 | 动作 | 鼠标或触屏 | 键盘 |
 |---|---|---|
 | 抚摸 | 在猫身上按住滑动 | 空格 |
+| 翻肚皮 | 持续抚摸或按住猫身 | 按住空格 |
 | 旋转与俯仰 | 拖动空白处，或用右键、按住 Shift 从猫身上拖动 | 方向键 |
 | 缩放 | 滚轮、双指捏合或右侧加减按钮 | `+` / `-` |
 | 重置视角 | 右侧回转箭头 | `R` / `0` |
 | 切换姿势 | 点底部的猫 | `1` 坐下、`2` 揣手、`3` 站立、`4` 走路 |
 
 右上角的相机可保存不带界面的 PNG。走路使用原地四足循环，室内背景随镜头俯仰和缩放重新取景。
+
+### 翻肚皮
+
+![黏黏从坐下到翻身，再撑起前爪坐回去的 WebGL 动画](preview/roll.webp)
+
+四种姿势都能触发。黏黏向镜头这侧露出肚皮，继续摸就会保持躺姿。松手后她会躺约 4.5 秒，再起身回到原来的姿势。点任一姿势或按数字键可以提前结束。
+
+动作参考了[侧卧翻身](https://tenor.com/view/cat-rolling-flopped-what-gif-13779738)、[舒展身体](https://tenor.com/view/stretch-rolling-cat-roll-roll-over-gif-17078138)和[迎面行走](https://commons.wikimedia.org/wiki/File:Black_Cat_walking.webm)的实拍。[抚摸计时](public/roll.js)与[骨骼动作](public/pose.js)分开计算。头和肩先着地，腰胯随后转动，起身时前爪先找支撑。[肩颈修正](tools/fold.py)分别按左右侧卧烘焙，运行时只更新受挤压的顶点。
 
 ## 本地运行
 
@@ -63,9 +72,10 @@ python3 -m pip install -r requirements.txt
 ```sh
 node tests/mesh.mjs
 node tests/blink.mjs
+node tests/roll.mjs
 ```
 
-网格测试用 1,200 帧覆盖四个姿势和六组过渡，逐样本比对 SIMD 与标量蒙皮。眨眼测试在 20、30、60、120 Hz 下检查闭合、持续抚摸和松手睁眼。
+网格测试用 1,200 帧覆盖四个姿势和六组过渡，逐样本比对 SIMD 与标量蒙皮。另有 1,314 帧检查左右翻身、落地、触摸命中与起身。眨眼和翻身计时测试覆盖不同帧率、短暂停顿和中途打断。
 
 浏览器测试需要本机安装 Google Chrome，保持上述本地服务运行，在另一个终端执行以下命令。
 
@@ -74,9 +84,10 @@ npm install --no-save --package-lock=false playwright
 node tests/eyelids.cjs
 node tests/mobile.cjs
 node tests/browser.cjs
+node tests/roll.cjs
 ```
 
-三组测试分别覆盖眼睑与贴图版本、触屏手势、桌面交互与拍照。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
+浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
 
 ## 素材来源
 
