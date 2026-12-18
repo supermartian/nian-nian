@@ -18,6 +18,7 @@ try{
   const click=label=>page.getByRole('button',{name:label,exact:true}).click()
   await page.goto(site)
   await page.waitForSelector('.ready')
+  assert.deepEqual(await page.locator('.actions button').evaluateAll(buttons=>buttons.map(b=>b.id)),['camera','expand'])
   await snap('sit')
   const fps=await page.evaluate(()=>new Promise(resolve=>{
     let start=performance.now(),frames=0
@@ -28,13 +29,12 @@ try{
     requestAnimationFrame(run)
   }))
   console.log('RAF Hz',fps)
-  await click('开启呼噜声')
   await page.mouse.move(731,212)
   await page.mouse.down()
   await page.mouse.move(665,309,{steps:10})
+  assert.ok(await page.locator('.heart').count()>0)
   await snap('pet')
   await page.mouse.up()
-  await click('关闭呼噜声')
   await click('揣手')
   await delay(1250)
   await snap('loaf')

@@ -1,5 +1,4 @@
 import {createRenderer} from './renderer.js'
-import {purr} from './sound.js'
 import {closure} from './blink.js'
 
 const $=id=>document.getElementById(id)
@@ -11,7 +10,7 @@ const home={yaw:.695,tilt:.135,zoom:1}
 const camera={...home}
 const scene={...home,weights:[1,0,0,0],pet:0,blink:0,lookX:0,lookY:0,t:0,
   touch:null,fit:.6,shift:.14,strands:350000,reframe:true}
-let renderer,sound,enabled=false,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
+let renderer,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
 let pinch=0,anim=null,previous=0,strokeTime=0,frameCount=0,spent=0
 const pointers=new Map()
 const maxDetail=matchMedia('(pointer:coarse)').matches?240000:380000
@@ -122,14 +121,6 @@ for(const b of poses)b.onclick=()=>change(+b.dataset.pose)
 $('plus').onclick=()=>zoom(camera.zoom*1.23)
 $('minus').onclick=()=>zoom(camera.zoom/1.23)
 $('reset').onclick=reset
-$('audio').onclick=()=>{
-  sound??=purr()
-  enabled=!enabled
-  sound.toggle(enabled)
-  $('audio').setAttribute('aria-pressed',String(enabled))
-  title($('audio'),enabled?'关闭呼噜声':'开启呼噜声')
-  if(enabled)note('呼噜声已开启')
-}
 $('camera').onclick=()=>{
   renderer.draw({...scene,dt:0,strands:450000})
   canvas.toBlob(blob=>{
@@ -167,7 +158,7 @@ window.addEventListener('keydown',e=>{
   e.preventDefault()
 })
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){sound?.level(0);scene.touch=null;pointers.clear();mode=''}
+  if(document.hidden){scene.touch=null;pointers.clear();mode=''}
   previous=0
 })
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();note('画面恢复中…')})
@@ -197,7 +188,6 @@ function frame(ms){
     if(Math.abs(d)>.002)scene.moving=true
     scene[key]+=d*smooth(17)
   }
-  sound?.level(enabled?.061+scene.pet*.28:0)
   // Reduce fill on sustained slow frames; retain a stable prefix of the same roots.
   if(previous&&!document.hidden&&scene.t>1.2){
     spent+=dt

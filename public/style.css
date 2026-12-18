@@ -18,9 +18,8 @@ button:focus-visible,#stage:focus-visible{outline:3px solid #9a4a21;outline-offs
 .actions button,.rail,nav,#status{background:var(--paper);box-shadow:var(--shadow);border:1px solid var(--edge);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 button:not([data-pose]){width:var(--button);height:var(--button);border-radius:50%}
 svg:not(.cat){fill:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round;width:22px;height:22px}
-#expand .in,.expanded #expand .out,#audio .sound,#audio[aria-pressed=true] .silent{display:none}
-.expanded #expand .in,#audio[aria-pressed=true] .sound{display:block}
-#audio[aria-pressed=true]{background:#ffe5bf;color:#8b4219}
+#expand .in,.expanded #expand .out{display:none}
+.expanded #expand .in{display:block}
 .rail{position:fixed;right:max(var(--margin),env(safe-area-inset-right));top:47%;transform:translateY(-50%);border-radius:40px;overflow:hidden;padding:3px 0}
 .rail button+button:before{content:"";position:absolute;top:0;width:21px;height:1px;background:#66462a21}
 .dock{display:flex;flex-direction:column;align-items:center;gap:15px;position:fixed;left:50%;bottom:max(26px,env(safe-area-inset-bottom));transform:translateX(-50%);pointer-events:none}
