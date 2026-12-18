@@ -16,6 +16,7 @@
 |---|---|---|
 | 抚摸 | 在猫身上按住滑动 | 空格 |
 | 翻肚皮 | 持续抚摸或按住猫身 | 按住空格 |
+| 缩爪 | 翻身后放大，轻点脚底的主垫或趾垫 | — |
 | 旋转与俯仰 | 拖动空白处，或用右键、按住 Shift 从猫身上拖动 | 方向键 |
 | 缩放 | 滚轮、双指捏合或右侧加减按钮 | `+` / `-` |
 | 重置视角 | 右侧回转箭头 | `R` / `0` |
@@ -45,6 +46,12 @@
 
 四只脚各有四枚趾垫和一块分叶的主垫。前爪内侧和腕后各多一枚小垫。形状参考[前后爪结构图](https://www.elleair.jp/kimiomoi/article/useful/203334/)和[白爪近照](https://www.livescience.com/animals/cats/why-do-cats-have-toe-beans)。照片里看不清黏黏的脚底，肉垫取低饱和的暖肉色，保留细小的斑驳和哑光质感。趾缝里的短绒贴着垫缘，抚摸时会随手指倒伏。
 
+![点一下肉垫，黏黏缩爪后慢慢松开脚趾。白圈标出触点](preview/reflex.webp)
+
+轻碰肉垫，黏黏会把那只爪子往回收。脚趾先微微张开，离触点近的先蜷起来，随后慢慢放松。按住时保留一点弯曲。动作参考了[碰肉垫时张趾](https://tenor.com/view/black-cat-claws-murder-mittens-toe-beans-extend-gif-10976224627082108335)、[触碰后收爪](https://tenor.com/view/dont-touch-no-no-evil-look-im-not-playing-gif-18028644)和[伸展后放松](https://tenor.com/view/cat-kitten-sleep-stretching-stretch-gif-3534484)的实拍。
+
+[触摸检测](src/pick.h)将最近交点映射回原始网格，按脚底贴图识别 4 个主垫、16 个趾垫及边缘 2 毫米的短绒。[动作时序](public/reflex.js)按触点分配每根脚趾的延迟和弯曲幅度。[局部变形](src/reflex.h)沿当前姿势的腿部方向收爪，同时转动皮肤法线和毛流。系统设置为减少动态效果时，动作幅度降至 35%。
+
 ## 本地运行
 
 仓库已包含可直接部署的静态文件。浏览器需要支持 WebGL 2 和 WebAssembly SIMD。运行时无需安装 npm 包。
@@ -69,6 +76,19 @@ python3 -m http.server 8797 --bind 127.0.0.1 --directory public
 | 毛发与触摸 | [C++ / Wasm SIMD](src/groom.cpp)混合骨矩阵、更新网格并检测触摸。[WebGL 2](public/renderer.js)按三角形面积分布毛根，绘制渐细的毛发。全身被毛在桌面和触屏设备的实时上限分别为 38 万和 24 万根，拍照时绘制 45 万根。另有 16,800 根[脚底短绒](public/light.js)沿垫缘分布，独立于全身毛发的动态采样。 |
 | 眼睛与胡须 | [眼睑](public/face.js)按两眼各自的轮廓遮挡角膜和高光。[自然眨眼](public/blink.js)合拢 105 毫秒、闭合 64 毫秒、睁开 188 毫秒。34 根胡须和眉须由贝塞尔曲线生成。 |
 
+## 渲染性能
+
+Apple M4、Chrome 159、WebGL 2 / Metal，800 × 500，24 万根毛，开启多重采样。与 [55495c8](https://github.com/supermartian/nian-nian/commit/55495c883aa605f72df3936325912cf04b75eea7) 交替运行。各场景预热 12 帧，采集 31 组，每组连续渲染 4 帧后同步读回 GPU。下表为各组平均每帧耗时的中位数，不含页面加载和屏幕刷新等待。
+
+| 场景 | 原版 | 优化后 | 耗时降低 |
+|---|---:|---:|---:|
+| 坐姿 | 4.47 ms | 3.70 ms | 17% |
+| 行走并环绕 | 4.50 ms | 3.70 ms | 18% |
+| 翻肚皮近景 | 4.38 ms | 3.70 ms | 16% |
+| 放大抚摸脚底 | 5.28 ms | 3.63 ms | 31% |
+
+Wasm SIMD 每次并行筛选四个顶点，只对可能穿过触摸射线的三角面求交。1,515 条射线与原版命中结果一致。相同的 45 万个毛根按面积分桶查找，启用多重采样时每 2,000 根按蒙皮纹理行分组。WebGL 2 通过 Transform Feedback 一次性缓存每根毛的颜色、长度系数和毛束方向，额外使用约 13.7 MiB 显存。每帧蒙皮数据只上传有效的 236 行。
+
 ## 从源码重建
 
 仅修改页面或交互时，直接编辑 `public/` 并刷新。重建模型、毛色和 Wasm 需要 Zig 0.14.1、支持 C++17 的本机编译器、Node.js 22.7+、Python 3 和 libwebp 的 `cwebp`。以下命令在仓库根目录运行。
@@ -89,6 +109,9 @@ node tests/mesh.mjs
 node tests/blink.mjs
 node tests/roll.mjs
 node tests/paws.mjs
+node tests/reflex.mjs
+node tests/pick.mjs
+node tests/groom.mjs
 node tests/room.mjs
 ```
 
@@ -102,10 +125,21 @@ node tests/eyelids.cjs
 node tests/mobile.cjs
 node tests/browser.cjs
 node tests/roll.cjs
+node tests/reflex.cjs
 node tests/room.cjs
 ```
 
 浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。客厅测试检查 48 个视角的边缘覆盖、地板、窗景与 WebGL 状态。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。
+
+复测性能时，浏览器从本地文件加载两个版本，无需启动服务器。
+
+```sh
+mkdir -p build/baseline
+git archive 55495c8 public | tar -x -C build/baseline
+node tests/perf.cjs build/baseline/public
+node tests/pick.mjs public/groom.wasm build/baseline/public/groom.wasm
+node tests/groom.mjs build/baseline/public/groom.wasm
+```
 
 ## 素材来源
 

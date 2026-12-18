@@ -1,3 +1,4 @@
+import {PawReflex} from './reflex.js'
 import {pose} from './pose.js'
 import {smooth} from './roll.js'
 import {whiskers} from './face.js'
@@ -20,7 +21,7 @@ async function load(path){
 const binary=path=>load(path).then(r=>r.arrayBuffer())
 const picture=path=>load(path).then(r=>r.blob()).then(blob=>createImageBitmap(blob,{colorSpaceConversion:'none'}))
 
-function program(g,vs,fs){
+function program(g,vs,fs,outputs){
   const p=g.createProgram()
   function attach(type,source){
     const s=g.createShader(type)
@@ -32,6 +33,7 @@ function program(g,vs,fs){
   }
   attach(g.VERTEX_SHADER,vs)
   attach(g.FRAGMENT_SHADER,fs)
+  if(outputs)g.transformFeedbackVaryings(p,outputs,g.INTERLEAVED_ATTRIBS)
   g.linkProgram(p)
   if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p))
   const names=new Map()
@@ -64,6 +66,7 @@ export async function createRenderer(canvas){
   const base=program(g,shader.baseVS,shader.baseFS)
   const pads=program(g,shader.padVS,shader.padFS)
   const fringe=program(g,shader.fringeVS,shader.hairFS)
+  const prime=program(g,shader.primeVS,shader.depth,['rootColor','rootTuft'])
   const fur=program(g,shader.hairVS,shader.hairFS)
   const vibrissa=program(g,shader.whiskerVS,shader.whiskerFS)
   const [{instance},mesh,coat,oak,garden,folds,normals,lids,shoulders,paws]=await jobs
@@ -80,11 +83,16 @@ export async function createRenderer(canvas){
   new Uint8Array(heap,wasm.normal()).set(new Uint8Array(normals))
   new Uint8Array(heap,wasm.shoulder()).set(new Uint8Array(shoulders))
   const skeleton=new Float32Array(heap,wasm.rig(),30*16)
-  const data=new Float32Array(heap,wasm.samples(),768*4*256)
+  const rows=Math.ceil(vertices/256)
+  const data=new Float32Array(heap,wasm.samples(),768*4*rows)
   const contact=new Float32Array(heap,wasm.contact(),3)
   if(wasm.init(areaLimit)<=0)throw Error('毛发采样失败')
 
-  // Textures have fixed units; the sole animated upload is a 768x256 SIMD stream.
+  wasm.initPaws()
+  const restHit=new Float32Array(heap,wasm.restHit(),4)
+  const reflex=new PawReflex(new Uint8Array(paws,soleMap))
+
+  // Textures have fixed units; the sole animated upload is the occupied rows of the SIMD stream.
   const tex=g.TEXTURE_2D
   function texture(unit,size,fmt,filter=g.LINEAR,mips=1){
     const id=g.createTexture()
@@ -110,8 +118,8 @@ export async function createRenderer(canvas){
   image(0,coat);image(1,oak,true);image(7,lids);image(9,garden,true)
   texture(8,[512,128],g.R8)
   g.texSubImage2D(tex,0,0,0,512,128,g.RED,g.UNSIGNED_BYTE,new Uint8Array(paws,soleMap))
-  texture(2,[768,256],g.RGBA32F,g.NEAREST)
-  texture(3,[256,256],g.RGBA32F,g.NEAREST)
+  texture(2,[768,rows],g.RGBA32F,g.NEAREST)
+  const origins=texture(3,[256,256],g.RGBA32F,g.NEAREST)
   const rest=new Float32Array(256*256*4), packed=new Int16Array(mesh,8,vertices*10)
   for(let i=0;i<vertices;i++)for(let j=0;j<3;j++)rest[4*i+j]=packed[10*i+j]/60000
   g.texSubImage2D(tex,0,0,0,256,256,g.RGBA,g.FLOAT,rest)
@@ -167,20 +175,50 @@ export async function createRenderer(canvas){
   }
   const down=vao(new Uint8Array(rim),20,layout,tuftSize)
   const downCount=tuftSize*rim.length/20
+  // Alpha blending needs the original draw order. With multisample
+  // coverage we can group each LOD increment by its skin texture row.
+  const aa=g.getContextAttributes().antialias
+  const strandStep=aa?wasm.cluster(areaLimit):1
   const fibres=vao(new Uint8Array(heap,wasm.fibres(),areaLimit*16),16,[
-    [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_BYTE,6,true],[2,g.UNSIGNED_SHORT,8,true],[4,g.UNSIGNED_BYTE,12,true]],1)
+    [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_BYTE,6,true],[2,g.UNSIGNED_SHORT,8,true],[4,g.UNSIGNED_BYTE,12,true]],0)
+  // Once per model, capture the static colour, length, ear trim and tuft
+  // vector for each root. Every ribbon has six vertices that reuse them.
+  prime({coat:0,origins:3,soles:8})
+  g.bindFramebuffer(g.FRAMEBUFFER,null)
+  const baked=g.createBuffer()
+  g.bindBuffer(g.TRANSFORM_FEEDBACK_BUFFER,baked)
+  g.bufferData(g.TRANSFORM_FEEDBACK_BUFFER,areaLimit*32,g.STATIC_COPY)
+  g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER,0,baked)
+  g.enable(g.RASTERIZER_DISCARD)
+  g.beginTransformFeedback(g.POINTS)
+  g.drawArrays(g.POINTS,0,areaLimit)
+  g.endTransformFeedback()
+  g.disable(g.RASTERIZER_DISCARD)
+  g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER,0,null)
+  g.deleteTexture(origins)
+  g.bindBuffer(g.ARRAY_BUFFER,baked)
+  for(let i=4;i<6;i++){
+    g.enableVertexAttribArray(i)
+    g.vertexAttribPointer(i,4,g.FLOAT,false,32,(i-4)*16)
+  }
+  g.disableVertexAttribArray(2) // UV is only used by the initial pass
+  for(let i=0;i<6;i++)g.vertexAttribDivisor(i,1)
   const lines=whiskers()
   const whisker=vao(lines,40,[[3,g.FLOAT,0],[3,g.FLOAT,12],[3,g.FLOAT,24],[1,g.FLOAT,36]],1)
   const indexed=()=>g.drawElements(g.TRIANGLES,count,g.UNSIGNED_SHORT,0)
-  const u={coat:0,oak:1,samples:2,origins:3,sun:4,footprint:5,shade:6,lids:7,soles:8,
+  const u={coat:0,oak:1,samples:2,sun:4,footprint:5,shade:6,lids:7,soles:8,
     garden:9,windowLight:10,interior:11,
     brush:[0,0,0,0],stroke:[0,-.8,0],uFaceFrame:new Float32Array(9)}
   const drawRoom=makeRoom(g,{u,vao,target,furniture,sun})
-  const aa=g.getContextAttributes().antialias
-  function pick(x,y){
+  function pick(x,y,press=false){
     const [a,b,c]=u.lens
     const ray=unit(add(add(u.front.map(t=>-t),u.right,(2*x-1)*a),u.up,(1-2*y-c)*b))
-    return wasm.pick(...u.eye,...ray)>=0?Array.from(contact):null
+    const hit=wasm.pick(...u.eye,...ray)>=0
+    if(press){
+      if(hit)reflex.touch(restHit)
+      else reflex.release()
+    }
+    return hit?Array.from(contact):null
   }
   let framing=null
   function draw(s){
@@ -195,8 +233,6 @@ export async function createRenderer(canvas){
     // wrists unfold, before the animal turns onto its flank.
     wasm.skin(blink,weights[0],weights[1]*(1-roll.unfold))
     if(roll.correction)wasm.relax(corrections,roll.correction)
-    g.activeTexture(g.TEXTURE2)
-    g.texSubImage2D(tex,0,0,0,768,256,g.RGBA,g.FLOAT,data)
     u.head=bones.subarray(64,80)
     for(let j=0;j<3;j++)u.uFaceFrame.set(u.head.subarray(4*j,4*j+3),j*3)
     u.shut=blink
@@ -250,6 +286,11 @@ export async function createRenderer(canvas){
       u.eye=add(center,u.front,u.focusDepth)
     }
     u.lens=[vf*aspect,vf,s.shift*(1-focus),2*vf/h]
+    // Keep the lens still when the foremost paw retracts. Its motion
+    // affects the rendered skin and picking, never the camera fit.
+    reflex.step(s.dt,wasm,s.reduced)
+    g.activeTexture(g.TEXTURE2)
+    g.texSubImage2D(tex,0,0,0,768,rows,g.RGBA,g.FLOAT,data)
     const hit=s.touch&&pick(s.touch.x,s.touch.y)
     if(s.touch){
       if(hit)u.brush=[...hit,1]
@@ -305,7 +346,7 @@ export async function createRenderer(canvas){
     g.bindVertexArray(null)
     return !!hit
   }
-  return {draw,pick}
+  return {draw,pick,strandStep,release:()=>reflex.release()}
 }
 
 function makeRoom(g,{u,vao,target,furniture,sun}){

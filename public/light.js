@@ -281,16 +281,38 @@ void main(){
 
 // Three indices and two barycentric weights attach each tapered ribbon to a
 // deforming triangle. The tips bend independently under a moving fingertip.
-export const hairVS = pre+view+samples+lightModel+bareGLSL+`
+export const primeVS = pre+view+lightModel+bareGLSL+`
 layout(location=0) in vec3 ids;
 layout(location=1) in vec2 weights;
 layout(location=2) in vec2 st;
 layout(location=3) in vec4 seed;
 uniform sampler2D origins;
+out vec4 rootColor,rootTuft;
+vec3 originalAt(int i){return texelFetch(origins,ivec2(i&255,i>>8),0).xyz;}
+void main(){
+  ivec3 j=ivec3(ids);
+  vec3 w=vec3(weights,1.-weights.x-weights.y);
+  vec3 r=originalAt(j.x)*w.x+originalAt(j.y)*w.y+originalAt(j.z)*w.z;
+  float bald=0.;
+  if (r.x>.10 && r.y>.28) bald=bare(r);
+  float len=(.50+.74*seed.x+.46*pow(seed.w,13.))*(1.-bald);
+  float dist=padDistance(r);
+  len*=smoothstep(-.85,.55,dist);
+  float pinna=smoothstep(.393,.414,r.y)*smoothstep(.17,.204,r.x);
+  vec3 tuft=sin(r.yzx*681.+sin(r.zxy*327.));
+  rootColor=vec4(pawFur(textureLod(coat,st,.23).rgb,r,dist),len);
+  rootTuft=vec4(tuft,(r.y<.014?-1.:1.)*(1.-.62*pinna));
+  gl_Position=vec4(0,0,0,1);
+}`
+export const hairVS = pre+view+samples+lightModel+`
+layout(location=0) in vec3 ids;
+layout(location=1) in vec2 weights;
+layout(location=4) in vec4 rootColor;
+layout(location=5) in vec4 rootTuft;
+layout(location=3) in vec4 seed;
 uniform float density;
 out vec4 tint;
 out vec2 sideT;
-vec3 originalAt(int i){return texelFetch(origins,ivec2(i&255,i>>8),0).xyz;}
 void main(){
   ivec3 j=ivec3(ids);
   vec3 w=vec3(weights,1.-weights.x-weights.y);
@@ -302,23 +324,15 @@ void main(){
     gl_Position=vec4(3.,3.,3.,1.);return;
   }
   vec4 g=flow(j.x)*w.x+flow(j.y)*w.y+flow(j.z)*w.z;
-  vec3 r=originalAt(j.x)*w.x+originalAt(j.y)*w.y+originalAt(j.z)*w.z;
-  float bald=0.;
-  if (r.x>.10 && r.y>.28) bald=bare(r);
-  float len=g.w*(.50+.74*seed.x+.46*pow(seed.w,13.))*(1.-bald);
-  float dist=padDistance(r);
-  len*=smoothstep(-.85,.55,dist);
+  float len=g.w*rootColor.w;
   if(len<.00065){
     gl_Position=vec4(3.,3.,3.,1.);return;
   }
   vec3 d=normalize(g.xyz);
-  // The clipped ear has a short velvet edge. Guard hairs elsewhere gather
-  // into small tufts whose directions are correlated in the bind pose.
-  float pinna=smoothstep(.393,.414,r.y)*smoothstep(.17,.204,r.x);
-  len*=1.-.62*pinna;
-  vec3 tuft=sin(r.yzx*681.+sin(r.zxy*327.));
+  len*=abs(rootTuft.w);
+  vec3 tuft=rootTuft.xyz;
   d=normalize(d-n*dot(d,n)+n*(.235+.255*seed.y)+(seed.wzx-.5)*.32+tuft*.085);
-  if(r.y<.014){
+  if(rootTuft.w<0.){
     vec3 sweep=normalize(cross(n,d));
     d=normalize(d+sweep*(.84*(seed.z-.5)+.39*tuft.x)-.17*n);
   }
@@ -338,7 +352,7 @@ void main(){
   q.y=max(.0001,q.y);
   gl_Position=project(q);
   sideT=vec2(side,t);
-  vec3 albedo=pawFur(textureLod(coat,st,.23).rgb,r,dist);
+  vec3 albedo=rootColor.xyz;
   float shade=texture(sun,lightSpace(p+n*.002)-vec3(0.,0.,.0031));
   vec3 N=normalize(n+.105*(seed.yzw-.5));
   vec3 lit=illuminate(albedo,q,N,v,shade,1.);

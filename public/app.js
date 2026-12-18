@@ -86,12 +86,12 @@ canvas.addEventListener('pointerdown',e=>{
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId,point(e))
   if(pointers.size>1){
-    mode='pinch';scene.touch=null
+    mode='pinch';scene.touch=null;renderer.release()
     pinch=camera.zoom/spacing()
     return
   }
   const x=e.clientX/canvas.clientWidth, y=e.clientY/canvas.clientHeight
-  mode=e.button===0&&!e.shiftKey&&renderer.pick(x,y)?'pet':'turn'
+  mode=e.button===0&&!e.shiftKey&&renderer.pick(x,y,true)?'pet':'turn'
   if(mode==='pet')touch(x,y)
   canvas.className=mode==='pet'?'petting':'dragging'
 })
@@ -107,11 +107,12 @@ canvas.addEventListener('pointermove',e=>{
   pointers.set(e.pointerId,point(e))
   if(pointers.size>=2)zoom(pinch*spacing())
   else if(mode==='turn')orbit(dx*5/Math.min(innerWidth,innerHeight),dy*2.8/innerHeight)
-  else if(mode==='pet'&&renderer.pick(x,y))touch(x,y,dx,dy)
+  else if(mode==='pet'&&renderer.pick(x,y,true))touch(x,y,dx,dy)
   else scene.touch=null
 })
 function release(e){
   if(!pointers.delete(e.pointerId))return
+  renderer.release()
   if(pointers.size===1) mode='turn'
   if(!pointers.size){mode='';scene.touch=null;canvas.className=''}
 }
@@ -167,6 +168,7 @@ window.addEventListener('keydown',e=>{
 })
 window.addEventListener('keyup',e=>{if(e.key===' ')spaceDown=false})
 function cancelInput(){
+  renderer?.release()
   scene.touch=null
   pointers.clear()
   mode=''
@@ -196,7 +198,7 @@ function frame(ms){
   }
   const contact=!!scene.touch||spaceDown, wasUp=scene.roll.bellyUp
   scene.roll.step(dt,contact,scene.weights,scene.yaw)
-  if(scene.roll.bellyUp!==wasUp)petTip.textContent=scene.roll.bellyUp?'摸摸小肚皮':defaultTip
+  if(scene.roll.bellyUp!==wasUp)petTip.textContent=scene.roll.bellyUp?'摸摸肚皮和肉垫':defaultTip
   const petting=contact||time<petUntil
   scene.pet+=(Number(!!petting)-scene.pet)*smooth(petting?9:3.8)
   scene.blink=closure(scene.t,scene.pet)
@@ -213,7 +215,8 @@ function frame(ms){
     spent+=dt
     if(++frameCount===36){
       const ms=spent/36*1000
-      if(ms>34)scene.strands=Math.max(82000,Math.floor(scene.strands*.72))
+      const step=renderer.strandStep
+      if(ms>34)scene.strands=Math.max(82000,step*Math.round(scene.strands*.72/step))
       if(ms<20)scene.strands=Math.min(maxDetail,scene.strands+30000)
       frameCount=spent=0
     }

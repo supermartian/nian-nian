@@ -13,7 +13,7 @@ const site=process.argv[2]||'http://127.0.0.1:8797/'
       page.on('pageerror',e=>errors.push(e.message))
       page.on('response',r=>{if(r.status()>=400)errors.push(r.url())})
       const wait=ms=>page.waitForTimeout(ms)
-      const up=page.getByText('摸摸小肚皮',{exact:true})
+      const up=page.getByText('摸摸肚皮和肉垫',{exact:true})
       const normal=page.getByText('摸一会儿，等她翻身',{exact:true})
       const shot=name=>page.screenshot({path:'build/'+name+'.png'})
       const mouse=page.mouse
