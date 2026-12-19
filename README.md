@@ -23,9 +23,18 @@
 | 缩放 | 滚轮、双指捏合或右侧加减按钮 | `+` / `-` |
 | 重置视角 | 右侧回转箭头 | `R` / `0` |
 | 切换姿势 | 点底部的猫 | `1` 坐下、`2` 揣手、`3` 站立、`4` 走路 |
+| 跳舞或结束 | 点底部的 **跳舞** | `5` |
 | 切换原版与 PS1 画面 | 点右上角的 **PS1** | `P` |
 
 右上角的相机可保存不带界面的 PNG。走路使用原地四足循环。
+
+### 跳舞
+
+[![黏黏歪头、点地，在原客厅里转一圈](preview/dance.webp)](https://niannian-cat.pages.dev/?dance=1)
+
+点 **跳舞**，镜头切到正前方俯拍，黏黏跟着音乐循环跳舞。拖动空白处可转动镜头，喇叭按钮控制音乐。再点一次 **跳舞** 恢复之前的视角和姿势。直接打开[原版舞蹈](https://niannian-cat.pages.dev/?dance=1)或 [PS1 版舞蹈](https://niannian-cat.pages.dev/?dance=1&style=ps1)时默认静音，点喇叭即可听到音乐。
+
+[动作时间表](public/dance.js)按参考视频的 30 帧/秒、212 帧编排歪头、眯眼、交替点地和甩尾。[Wasm SIMD](src/groom.cpp)在蒙皮后旋转身体和毛流，客厅与窗光保持原位。开场和九次点地的[蓝白星闪](public/spark.js)按地板上的落点投影，拍照时一起保存。开启音乐后，[播放时钟](public/music.js)与参考视频的 7.07 秒音轨同步。
 
 ### PS1 画面
 
@@ -128,6 +137,7 @@ node tests/reflex.mjs
 node tests/pick.mjs
 node tests/groom.mjs
 node tests/room.mjs
+node tests/dance.mjs
 ```
 
 网格测试用 1,200 帧覆盖四个姿势和六组过渡，逐样本比对 SIMD 与标量蒙皮。另有 1,314 帧检查左右翻身、落地、触摸命中与起身。眨眼和翻身计时测试覆盖不同帧率、短暂停顿和中途打断。
@@ -144,6 +154,7 @@ node tests/roll.cjs
 node tests/reflex.cjs
 node tests/room.cjs
 node tests/retro.cjs
+node tests/dance.cjs
 ```
 
 浏览器测试覆盖眼睑与贴图版本、触屏手势、桌面交互、拍照和持续抚摸后的翻身。客厅测试在两种画面下各检查 48 个视角的边缘覆盖、地板、窗景与 WebGL 状态。PS1 测试读回实际像素，检查整数倍放大、RGB555 色阶、静帧稳定性、缩爪与切回原画面的逐像素一致性。截图写入 `build/`。在脚本名后传入带结尾斜线的站点地址可验证线上版本。

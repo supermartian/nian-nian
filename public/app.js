@@ -2,6 +2,8 @@ import {setLabel,setText,text} from './language.js'
 import {createRenderer} from './renderer.js'
 import {closure} from './blink.js'
 import {BellyRoll} from './roll.js'
+import {danceAt,danceView} from './dance.js'
+import {soundtrack} from './music.js'
 
 const $=id=>document.getElementById(id)
 const canvas=$('stage'), status=$('status')
@@ -16,6 +18,13 @@ const scene={...home,weights:[1,0,0,0],pet:0,blink:0,lookX:0,lookY:0,t:0,
 let spaceDown=false
 let renderer,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
 const retro=$('retro')
+const dance=$('dance'),music=$('music')
+let previousView=null,sound=true
+const track=soundtrack(()=>{
+  sound=false
+  music.setAttribute('aria-pressed','false')
+  note('silent')
+})
 let wantsRetro=new URLSearchParams(location.search).get('style')==='ps1',styleRequest=0
 let pinch=0,anim=null,previous=0,strokeTime=0,frameCount=0,spent=0
 const pointers=new Map()
@@ -67,8 +76,41 @@ function fit(){
   scene.shift=(low-high)/h
   scene.reframe=true
 }
+function setDance(on,autoplay=false){
+  cancelInput()
+  track.reset()
+  if(on){
+    previousView={...camera}
+    Object.assign(camera,danceView)
+    scene.dance=danceAt(0)
+    if(autoplay)sound=false
+    track.play(sound)
+  }else{
+    Object.assign(camera,previousView)
+    previousView=null
+    scene.dance=null
+  }
+  Object.assign(scene,camera)
+  scene.reframe=true
+  music.hidden=!on
+  music.setAttribute('aria-pressed',String(sound&&on))
+  dance.setAttribute('aria-pressed',String(on))
+  for(const b of poses)b.setAttribute('aria-pressed',String(!on&&+b.dataset.pose===chosen))
+  setText(petTip,on?'dancing':scene.roll.bellyUp?'belly':'pet')
+  const url=new URL(location.href)
+  if(on)url.searchParams.set('dance','1')
+  else url.searchParams.delete('dance')
+  history.replaceState(history.state,'',url)
+}
+dance.onclick=()=>setDance(!scene.dance)
+music.onclick=()=>{
+  sound=!sound
+  music.setAttribute('aria-pressed',String(sound))
+  track.play(sound)
+}
 function change(index){
   if(!renderer)return
+  if(scene.dance)setDance(false)
   scene.roll.wake()
   if(index===chosen)return
   chosen=index
@@ -81,8 +123,9 @@ function orbit(dx,dy){
   camera.tilt=clamp(camera.tilt+dy,-.082,1.465)
 }
 function reset(){
-  camera.yaw=home.yaw+Math.round((camera.yaw-home.yaw)/(Math.PI*2))*Math.PI*2
-  camera.tilt=home.tilt
+  const view=scene.dance?danceView:home
+  camera.yaw=view.yaw+Math.round((camera.yaw-view.yaw)/(Math.PI*2))*Math.PI*2
+  camera.tilt=view.tilt
   camera.zoom=1
 }
 function heart(x,y){
@@ -183,6 +226,7 @@ window.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||!renderer)return
   const key=e.key
   if('1234'.includes(key)&&key.length===1)change(+poses[+key-1].dataset.pose)
+  else if(key==='5'){if(!e.repeat)dance.click()}
   else if(key==='ArrowLeft'||key==='ArrowRight')orbit(key==='ArrowLeft'?-.18:.18,0)
   else if(key==='ArrowUp'||key==='ArrowDown')orbit(0,key==='ArrowUp'?.116:-.116)
   else if(key==='+'||key==='=')zoom(camera.zoom*1.14)
@@ -209,6 +253,10 @@ function cancelInput(){
 window.addEventListener('blur',cancelInput)
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)cancelInput()
+  if(scene.dance){
+    if(document.hidden)track.stop()
+    else track.play(sound)
+  }
   previous=0
 })
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();note('restoring')})
@@ -227,7 +275,8 @@ function frame(ms){
     if(f>=1)anim=null
   }
   const contact=!!scene.touch||spaceDown, wasUp=scene.roll.bellyUp
-  scene.roll.step(dt,contact,scene.weights,scene.yaw)
+  if(scene.dance)scene.dance=danceAt(track.time())
+  else scene.roll.step(dt,contact,scene.weights,scene.yaw)
   if(scene.roll.bellyUp!==wasUp)setText(petTip,scene.roll.bellyUp?'belly':'pet')
   const petting=contact||time<petUntil
   scene.pet+=(Number(!!petting)-scene.pet)*smooth(petting?9:3.8)
@@ -266,6 +315,7 @@ try{
   document.body.classList.add('ready')
   if(!status.classList.contains('show'))setText(status,'')
   fit()
+  if(new URLSearchParams(location.search).get('dance')==='1')setDance(true,true)
   frame(performance.now())
 }catch(error){
   console.error(error)

@@ -52,7 +52,7 @@ function link(i,a,b,p,q,r=1) {
   write(i,a,p,align(sub(b,a),sub(q,p),r))
 }
 
-function tail(t,rest,loaf,walk,pet,base,bodyRoll,trail) {
+function tail(t,rest,loaf,walk,pet,base,bodyRoll,trail,dance) {
   let p=base(tail0[0])
   let frame=[[1,0,0],[0,1,0],[0,0,1]]
   // Aim the links around the outer hip during transitions. Deriving the
@@ -96,7 +96,19 @@ function tail(t,rest,loaf,walk,pet,base,bodyRoll,trail) {
         dir=unit(mix(dir,[-cos(elevation)*flat,sin(elevation)*flat,z],trail))
       }
     }
-    const stretchTail=max(bodyRoll?.haunch||0,trail*rest)
+    if(dance){
+      // A low S behind the haunch, opening into a hook as the hips turn.
+      const {sweep,tailArc}=dance
+      const [coil,angle,bend,height]=tailArc
+      const tuck=[-1,-.4,.93,1.18,1.62,1.8,2.12][i]
+      const open=[1.19,1.42,1.83,2,2.26,2.48,2.63][i]
+      const out=tuck+(open-tuck)*max(0,sweep)
+      const yaw=out*(1-coil)+(angle+bend*i)*coil
+      const fall=[-.6,-.9,-.77,-.25,.05,.04,.06][i]
+      const rise=(fall+.49*max(0,sweep))*(1-coil)+(height+.13*i)*coil
+      dir=unit([-cos(yaw),rise,-sin(yaw)])
+    }
+    const stretchTail=dance?1:max(bodyRoll?.haunch||0,trail*rest)
     const q=add(p,mul(dir,length*(1+.20*rest+.07*loaf+.1*walk-.18*stretchTail)))
     if(i>=3)q[1]=max(25,q[1])
     // Transport rotation along the chain. The original tip hooks back
@@ -122,7 +134,7 @@ function stride(t,j) {
   return [u*2-1-.50*sin(TAU*u),sin(PI*u)**2,-.49*sin(PI*u)-.22*sin(TAU*u)]
 }
 
-function leg(t,j,sit,loaf,walk,body,recline) {
+function leg(t,j,sit,loaf,walk,body,recline,dance) {
   const front=j<2,s=j%2?-1:1
   const paw0=front?[132-5*s,0,45*s]:[-126-18*s,0,58*s]
   const heel0=front?[116-5*s,38,43*s]:[-161-6*s,59,49*s]
@@ -141,10 +153,30 @@ function leg(t,j,sit,loaf,walk,body,recline) {
   paw[1] += walk*(lift*(front?31:26)+Math.abs(angle)*11)-[1.72,3.20,0,3.065][j]
   paw[2] += walk*(s*((front?24:30)+9*lift)-paw0[2])
   if(front) paw[1]+=10*loaf*(1-loaf)
-  const foot=pitch(angle*walk)
-  const heel=settle(add(paw,turn(foot,sub(heel0,paw0))),
+  let foot=pitch(angle*walk)
+  if(dance){
+    if(front){
+      const [x,lift,z]=dance.paws[j]
+      paw[0]=x
+      paw[1]+=lift
+      paw[2]=z
+      foot=compose(yaw((z-30*s)*.004),pitch(-.011*lift))
+    }else{
+      paw[0]+=dance.turning*(22+24*s*sin(4*dance.spin))
+      paw[1]+=dance.turning*max(0,18*s*cos(4*dance.spin))
+    }
+  }
+  let heel=settle(add(paw,turn(foot,sub(heel0,paw0))),
                     front?[99,38,30*s]:[-69,33,64*s],
                     front?[143,21,35*s]:[-106,31,61*s])
+  if(dance){
+    if(front){
+      heel=add(paw,turn(foot,sub(heel0,paw0)))
+    }else{
+      heel[0]+=dance.turning*22
+      heel[1]+=paw[1]+dance.turning*16
+    }
+  }
   // Opposing hinge directions at the elbow and stifle.
   const delta=sub(heel,root), axis=unit(delta), d=len(delta)
   const a=len(sub(elbow0,root0)), b=len(sub(heel0,elbow0))
@@ -157,6 +189,16 @@ function leg(t,j,sit,loaf,walk,body,recline) {
   const elbow=settle(add(add(root,mul(axis,h)),mul(bend,height)),
                      front?[79,128,40*s]:[12,93,69*s],
                      front?[69,20,50*s]:[-15,74,74*s])
+  if(dance){
+    if(front){
+      elbow[0]+=.44*(heel[0]-99)-.25*(heel[1]-38)
+      elbow[1]+=.42*(heel[1]-38)+.52*dance.lift
+      elbow[2]+=.49*(heel[2]-30*s)-.4*dance.shift
+    }else{
+      elbow[0]+=dance.turning*14
+      elbow[1]+=dance.turning*18+.7*paw[1]
+    }
+  }
   const k=14+4*j
   if(recline){
     relaxedLeg(t,j,s,k,front,[root0,elbow0,heel0,paw0],[root,elbow,heel,paw],recline)
@@ -254,13 +296,21 @@ function recline(t,rollState,hip,rib){
 
 // Weights in the order sit, loaf, walk, stand. The 30 column-major
 // matrices in metres are reused by the next call.
-export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null) {
+export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null,dance=null) {
   const [sit,loaf,walk] = weights, t=time, rest=sit+loaf
   const breath = sin(2.27*t)+.19*sin(4.54*t-.75)
   const phase=t*TAU*1.16
   const sway=walk*sin(phase)*6
   const hip=[-115+41*sit+23*loaf,231-135*sit-138*loaf+walk*4*cos(2*phase)+breath,sway]
   const rib=[112-39*sit-16*loaf,223-6*sit-132*loaf+walk*(3*cos(2*phase-.9)-5)+2*breath,-.83*sway]
+  if(dance){
+    hip[0]+=dance.turning*51
+    hip[1]+=dance.turning*31
+    hip[2]-=.25*dance.shift
+    rib[0]-=dance.turning*8
+    rib[1]+=dance.lift-19*dance.turning
+    rib[2]-=dance.shift
+  }
   const r=rollState?.phase>0?recline(t,rollState,hip,rib):null
   const haunch=r?.haunch||0,shoulder=r?.shoulder||0
   const hips=scaled(compose(roll(.004*sway),pitch(.50*sit+.06*loaf)),1.03-.06*loaf,1.05-.04*loaf,1.07+.14*rest+.28*loaf-.37*haunch)
@@ -281,6 +331,16 @@ export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null) {
   const tilt=.037*sin(t*.84)+.057*pet*sin(t*3.15)
   let orient=compose(yaw(-pan),compose(pitch(nod),compose(roll(tilt),yaw(.966))))
   let neck=compose(pitch(.27*sit+.25*nod),yaw(.36-.39*pan))
+  if(dance){
+    const {x,y,pan,chin,cant,turning}=dance
+    const lean=compose(pitch(.99),roll(-cant))
+    orient=compose(lean,compose(yaw(pan),compose(pitch(chin-.99),yaw(.966))))
+    const eyes=turn(orient,[46.3,27.55,51.2])
+    // Tuck the chin toward the pivot and counterbalance the rotating hips.
+    head=[rib[0]+31-30*turning,rib[1]+105+y-12*turning,
+      -x-.55*eyes[2]+22*sin(dance.spin)]
+    neck=compose(yaw(-.31*pan),compose(pitch(.47+.15*chin),compose(roll(.36*cant),yaw(.36))))
+  }
   if(r){
     const {phase:p,side,back,stir}=r
     const tip=smooth(0,.68,p),turnBack=smooth(.63,1.39,p)
@@ -302,13 +362,14 @@ export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null) {
   for(let i=0;i<2;i++){
     const root=i?[221,390,8]:[145,391,66], sign=i?-1:1
     const tick=(t+2.45*i)%7.1
-    const flick=.28*bell(tick,2.4,.09)+.16*bell(tick,2.66,.13)
+    const flick=dance ? .21*dance.blink+.09*sign*sin(.3*dance.f)*dance.turning:
+      .28*bell(tick,2.4,.09)+.16*bell(tick,2.66,.13)
     const contact=r&&sign!==r.side?smooth(.71,1.25,r.phase)*(1-.8*r.stir*bell(r.phase,.89,.33)):0
     const spread=(.05+.022*sin(2*t+2*i)+flick+.26*pet)*(1-contact)-.56*contact
     const local=compose(yaw(-.966),compose(roll(sign*spread),compose(pitch(-.6*flick-.21*pet-.61*contact),yaw(.966))))
     write(5+i,root,at(head0,head,orient)(root),compose(orient,local))
   }
-  tail(t,rest,loaf,walk,pet,at(hip0,hip,pelvis),r,rollState?.trail||0)
-  for(let j=0;j<4;j++)leg(t,j,sit,loaf,walk,j<2?at(rib0,rib,chest):at(hip0,hip,hips),r)
+  tail(t,rest,loaf,walk,pet,at(hip0,hip,pelvis),r,rollState?.trail||0,dance)
+  for(let j=0;j<4;j++)leg(t,j,sit,loaf,walk,j<2?at(rib0,rib,chest):at(hip0,hip,hips),r,dance)
   return bone
 }

@@ -65,6 +65,7 @@ void main(){
 const bodyFS=pre+bareGLSL+`
 uniform sampler2D furMap;
 uniform float shut;
+uniform vec4 expression;
 in vec3 rest,shade;
 in vec2 uv;
 out vec4 pixel;
@@ -79,6 +80,7 @@ vec3 features(vec3 r,vec3 coat){
   vec3 ink=vec3(.135,.083,.079);
   if(abs(e.x)<1.16&&abs(e.y)<1.25){
     float blink=floor(5.*shut+.5)/5.;
+    e.y*=1.-.12*expression.x;
     float arch=sqrt(max(0.,1.-e.x*e.x));
     float seam=-.21+.21*e.x*e.x;
     float upper=mix(arch*.89,seam,blink),lower=mix(-arch,seam,blink);
@@ -87,6 +89,8 @@ vec3 features(vec3 r,vec3 coat){
       if(margin<.12||blink>=1.||abs(e.x)>.92)return ink;
       vec2 iris=vec2(e.x*sign(p.x),e.y);
       if(length(iris-vec2(-.24,.24))<.205&&blink<.75)return vec3(1.,.997,.858);
+      if(expression.x>.5&&length((iris-expression.zw)*vec2(1.22,1.))<.86*expression.y)
+        return vec3(.062,.041,.048);
       if(abs(iris.x)+.23*iris.y*iris.y<.255)return vec3(.054,.036,.046);
       return mix(vec3(.77,.69,.34),vec3(.28,.31,.18),floor((iris.y+1.)*2.)*.25);
     }
@@ -318,7 +322,7 @@ export function makeRetro(g,{program,vao,target,texture,u,pawsVAO,padData,lines}
   g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.RENDERBUFFER,z)
   g.bindFramebuffer(g.FRAMEBUFFER,null)
   let width=0,height=0
-  return (w,h)=>{
+  return (w,h,shine)=>{
     // 320x240 at 4:3. Extend the grid on the long axis on wide and
     // portrait displays rather than changing the proportions of the cat.
     const rows=Math.min(480,Math.max(240,Math.round(192*h/w)))
@@ -362,6 +366,7 @@ export function makeRetro(g,{program,vao,target,texture,u,pawsVAO,padData,lines}
     g.bindVertexArray(hairs)
     whisker(u)
     g.drawArraysInstanced(g.LINE_STRIP,0,4,6)
+    if(shine)shine()
     g.bindVertexArray(null)
     g.bindFramebuffer(g.FRAMEBUFFER,null)
     g.viewport(0,0,w,h)

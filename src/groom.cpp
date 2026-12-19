@@ -234,5 +234,21 @@ API(relax) void relax(unsigned count,float amount){
  }
 }
 
+// Rotate after applying the seated corrections so the knee and shoulder
+// folds follow the body. SIMD XZ rotation preserves height and hair length.
+API(pivot) void pivot(float c,float s,float center){
+ const V a{c,1,c,1},b{s,0,-s,0},offset{center*(1-c),0,center*s,0};
+ auto turn=[&](V v){return v*a+__builtin_shufflevector(v,v,2,1,0,3)*b;};
+ for(unsigned i=0;i<model.count;i++){
+   auto &o=output[i];
+   o.p=turn(o.p)+offset;
+   o.n=turn(o.n);
+   o.flow=turn(o.flow);
+ }
+ // The face shading and whisker roots read the rigid head frame directly.
+ auto &h=bones[4];
+ h.x=turn(h.x);h.y=turn(h.y);h.z=turn(h.z);h.p=turn(h.p)+offset;
+}
+
 #include "reflex.h"
 #include "pick.h"

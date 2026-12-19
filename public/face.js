@@ -27,6 +27,7 @@ float bare(vec3 rest) {
 export const faceGLSL = /* glsl */ `
 uniform mat3 uFaceFrame;
 uniform sampler2D lids;
+uniform vec4 expression;
 
 float catNoise(vec2 p) {
     vec3 q = fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -54,7 +55,7 @@ vec3 lidAlbedo(vec3 p, vec2 q, float x, float upper, float lower) {
 vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float shadow) {
     float side = sign(p.x);
     float x = q.x/10.45;
-    float y = q.y/8.55;
+    float y = q.y/(8.55+expression.x*1.12);
     float socket = length(q/vec2(10.45,8.8));
     float coverage = 1.-smoothstep(1.10,1.58,socket);
     if (coverage <= 0.) return lit;
@@ -66,6 +67,8 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
     float seam = -.265 + .135*u*u - .02*u + .067*u*u*u;
     float upper = mix(aperture*(.752+.09*u*u)+.047*u, seam, blink);
     float lower = mix(-aperture*.945+.047*u, seam, blink);
+    upper+=expression.x*(.19*aperture*(1.-blink)-.39*u*blink);
+    lower-=expression.x*.19*u*blink;
     float margin = min(upper-y,y-lower);
     float exposure = min(1.-abs(x),margin);
     float aa = clamp(.52*fwidth(exposure),.019,.085);
@@ -76,7 +79,7 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
     vec3 lid = illuminate(albedo,world,lidNormal,view,shadow,0.);
     vec3 skin = mix(lit,lid,coverage);
     if (exposure <= -aa || blink >= 1.) return skin;
-    vec2 uv = vec2((q.x+.64)*side, p.y-.30-.20*side) / 9.5;
+    vec2 uv = vec2((q.x+.64)*side, p.y-.30-.20*side) / 9.5 - expression.zw;
     float r = length(uv);
     float theta = atan(uv.y, uv.x+.00001);
     float flutes = sin(29.*theta + 1.5*sin(theta*11.) + 4.*r);
@@ -92,6 +95,7 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
     // Dark central slit with rounded ends, the pigment ring and the upper
     // lid's cast shadow. The cornea remains reflective over the pupil.
     float slit = abs(uv.x)*4.42 + 3.09*uv.y*uv.y;
+    slit=mix(slit,length(uv*vec2(1.33,1.07))/max(.5,expression.y),expression.x);
     float pupil = 1.-smoothstep(.77,1.09,slit+.33*fibre);
     pigment *= .81+.19*smoothstep(.9,1.68,slit+.45*fibre);
     pigment = mix(pigment, vec3(.036,.027,.022), pupil);
@@ -122,6 +126,8 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
                 + .46*(1.-smoothstep(.013,.053,length(catchlight-vec2(.173,-.034))));
     vec3 gloss = vec3(.83,.93,1.)*(sky + facing*(soft+glint+glint2) +
                   gleam*smoothstep(.05,.47,dot(n,view)) + .28*fresnel);
+    gloss+=expression.x*vec3(.93,.87,.80)*
+      (1.-smoothstep(.065,.17,length((uv-vec2(-.29,.34))*vec2(1.5,.72))));
     pigment += gloss * smoothstep(-.045,.16,upper-y) * (1.-.8*blink);
 
     // The wet edge and catchlights are clipped to the exposed cornea.

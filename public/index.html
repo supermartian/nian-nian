@@ -34,6 +34,9 @@
     </div>
   </header>
   <div class="rail" role="group" data-label="view">
+    <button id="music" data-label="music" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="off" d="m16 10 5 5m-5 0 5-5"/></svg>
+    </button>
     <button id="plus" data-label="plus"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
     <button id="minus" data-label="minus"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
     <button id="reset" data-label="reset"><svg viewBox="0 0 24 24"><path d="M3.5 10A8.6 8.6 0 1 1 5 17M3.5 4v6h6"/></svg></button>
@@ -49,6 +52,7 @@
       <button aria-pressed="false" data-pose="1"><svg class="cat"><use href="poses.svg#loaf"/></svg><span data-text="loaf"></span></button>
       <button aria-pressed="false" data-pose="3"><svg class="cat"><use href="poses.svg#stand"/></svg><span data-text="stand"></span></button>
       <button aria-pressed="false" data-pose="2"><svg class="cat"><use href="poses.svg#walk"/></svg><span data-text="walk"></span></button>
+      <button id="dance" aria-pressed="false" aria-keyshortcuts="5"><svg class="cat"><use href="poses.svg#dance"/></svg><span data-text="dance"></span></button>
     </nav>
   </div>
   <div id="status" role="status" data-text="loading">黏黏正在晒太阳…</div>

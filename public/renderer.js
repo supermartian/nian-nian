@@ -1,3 +1,5 @@
+import {danceCamera} from './dance.js'
+import {sparkPass} from './spark.js'
 import {PawReflex} from './reflex.js'
 import {pose} from './pose.js'
 import {smooth} from './roll.js'
@@ -210,7 +212,7 @@ export async function createRenderer(canvas){
     garden:9,windowLight:10,interior:11,
     brush:[0,0,0,0],stroke:[0,-.8,0],uFaceFrame:new Float32Array(9)}
   const drawRoom=makeRoom(g,{u,vao,target,furniture,sun})
-  let retro,loading
+  let retro,loading,shine
   function prepareRetro(){
     // Load the optional mesh, atlas and programs together on first use.
     return loading??=Promise.all([import('./retro.js'),binary('retro.bin'),picture('retro.webp')])
@@ -230,21 +232,8 @@ export async function createRenderer(canvas){
     return hit?Array.from(contact):null
   }
   let framing=null
-  function draw(s){
-    const {width:w,height:h}=canvas
-    const {yaw,zoom,t,blink,pet,lookX,lookY,strands,roll}=s
-    const weights=roll.weights(s.weights)
-    const back=smooth(.06,1.56,roll.phase)
-    const tilt=s.tilt+(s.reduced?0:.32*back*(1-smooth(.14,.95,s.tilt)))
-    const bones=pose(t,weights,pet,lookX,lookY,roll)
-    skeleton.set(bones)
-    // Loaf corrections are in world coordinates. Release them as the
-    // wrists unfold, before the animal turns onto its flank.
-    wasm.skin(blink,weights[0],weights[1]*(1-roll.unfold))
-    if(roll.correction)wasm.relax(corrections,roll.correction)
-    u.head=bones.subarray(64,80)
-    for(let j=0;j<3;j++)u.uFaceFrame.set(u.head.subarray(4*j,4*j+3),j*3)
-    u.shut=blink
+  function camera(s,w,h,weights,back,tilt,bones){
+    const {yaw,zoom,roll}=s
     const dx=cos(yaw),dz=sin(yaw),aspect=w/h
     u.front=[dx*cos(tilt),sin(tilt),dz*cos(tilt)]
     u.up=[-dx*sin(tilt),cos(tilt),-dz*sin(tilt)]
@@ -295,6 +284,32 @@ export async function createRenderer(canvas){
       u.eye=add(center,u.front,u.focusDepth)
     }
     u.lens=[vf*aspect,vf,s.shift*(1-focus),2*vf/h]
+  }
+  const seated=[1,0,0,0]
+  function draw(s){
+    const {width:w,height:h}=canvas
+    const {yaw,zoom,t,pet,lookX,lookY,strands,roll,dance}=s
+    const weights=dance?seated:roll.weights(s.weights)
+    const back=dance?0:smooth(.06,1.56,roll.phase)
+    const tilt=s.tilt+(s.reduced?0:.32*back*(1-smooth(.14,.95,s.tilt)))
+    const blink=dance?dance.blink:s.blink
+    const bones=dance?pose(dance.f/30,weights,0,0,0,null,dance):pose(t,weights,pet,lookX,lookY,roll)
+    skeleton.set(bones)
+    // Loaf corrections are in world coordinates. Release them as the
+    // wrists unfold, before the animal turns onto its flank.
+    wasm.skin(blink,weights[0],weights[1]*(1-roll.unfold))
+    if(!dance&&roll.correction)wasm.relax(corrections,roll.correction)
+    if(dance&&dance.turning>1e-6)wasm.pivot(cos(dance.spin),sin(dance.spin),.078)
+    u.head=skeleton.subarray(64,80)
+    for(let j=0;j<3;j++)u.uFaceFrame.set(u.head.subarray(4*j,4*j+3),j*3)
+    u.shut=blink
+    u.expression=dance?dance.expression:[0,0,0,0]
+    if(dance){
+      if(dance.flash)shine??=sparkPass(g,program,u)
+      danceCamera(u,dance,w,h,s.fit,s.shift,yaw,tilt,zoom)
+    }else{
+      camera(s,w,h,weights,back,tilt,bones)
+    }
     // Keep the lens still when the foremost paw retracts. Its motion
     // affects the rendered skin and picking, never the camera fit.
     reflex.step(s.dt,wasm,s.reduced)
@@ -307,7 +322,7 @@ export async function createRenderer(canvas){
       u.stroke=add(u.right.map(x=>x*s.touch.dx),u.up,-s.touch.dy)
     }else u.brush[3]=min(pet,u.brush[3])
     if(s.retro&&retro){
-      retro(w,h)
+      retro(w,h,dance?.flash&&shine)
       return !!hit
     }
     u.density=min(1.65,Math.sqrt(320000/strands))
@@ -357,6 +372,7 @@ export async function createRenderer(canvas){
     g.drawArraysInstanced(g.TRIANGLE_STRIP,0,38,lines.length/10)
     g.disable(g.BLEND)
     g.bindVertexArray(null)
+    if(dance?.flash)shine()
     return !!hit
   }
   return {draw,pick,prepareRetro,strandStep,release:()=>reflex.release()}

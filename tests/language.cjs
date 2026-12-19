@@ -42,7 +42,7 @@ async function checkLayout(page,width,height){
       assert.equal(await page.locator('html').getAttribute('lang'),en?'en':'zh-CN')
       assert.equal(await page.locator('h1').innerText(),en?'Niannian':'黏黏')
       assert.equal(await page.title(),en?'Niannian · Pet the Calico Cat':'黏黏 · 摸摸三花猫')
-      assert.deepEqual(await page.locator('nav button').allInnerTexts(),en?['Sit','Loaf','Stand','Walk']:['坐下','揣手','站立','走路'])
+      assert.deepEqual(await page.locator('nav button').allInnerTexts(),en?['Sit','Loaf','Stand','Walk','Dance']:['坐下','揣手','站立','走路','跳舞'])
       assert.equal(await language.innerText(),en?'中文':'EN')
       assert.equal(await page.locator('#camera').getAttribute('title'),en?'Save photo':'拍照保存')
       assert.ok((await page.locator('#stage').getAttribute('aria-label')).includes(en?'paw pad':'肉垫'))
