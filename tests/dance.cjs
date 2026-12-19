@@ -57,21 +57,75 @@ async function controls(page){
   page.on('request',r=>{if(r.url().endsWith('dance.m4a'))musicRequests++})
   // Record Web Audio scheduling without sending sound to the test machine.
   await page.addInitScript(()=>{
+    const gl=WebGL2RenderingContext.prototype,locationOf=gl.getUniformLocation
+    const names=new WeakMap()
+    window.shot={}
+    window.tilts=[]
+    gl.getUniformLocation=function(program,name){
+      const loc=locationOf.call(this,program,name)
+      if(loc)names.set(loc,name)
+      return loc
+    }
+    for(const method of ['uniform3fv','uniform4fv']){
+      const upload=gl[method]
+      gl[method]=function(loc,value,...args){
+        const name=names.get(loc)
+        if(['eye','front','lens'].includes(name))window.shot[name]=Array.from(value)
+        if(name==='front'&&window.tilts.at(-1)!==value[1])window.tilts.push(value[1])
+        return upload.call(this,loc,value,...args)
+      }
+    }
+    window.fades=[]
+    const ramp=AudioParam.prototype.linearRampToValueAtTime
+    const set=AudioParam.prototype.setValueAtTime
+    AudioParam.prototype.setValueAtTime=function(value,at){
+      this.begin=at
+      return set.call(this,value,at)
+    }
+    AudioParam.prototype.linearRampToValueAtTime=function(value,at){
+      window.fades.push([value,Math.round((at-this.begin)*1000)])
+      return ramp.call(this,value,at)
+    }
     const start=AudioBufferSourceNode.prototype.start
     window.clips=[]
     AudioBufferSourceNode.prototype.start=function(...args){
       this.disconnect()
-      window.clips.push({duration:this.buffer.duration,offset:args[1],loop:this.loop,period:this.loopEnd})
+      const samples=this.buffer.getChannelData(0)
+      const peak=samples.reduce((a,x)=>Math.max(a,Math.abs(x)),0)
+      window.clips.push({duration:this.buffer.duration,offset:args[1],loop:this.loop,period:this.loopEnd,peak})
       return start.apply(this,args)
     }
   })
   await page.goto(base+'?lang=zh#cat')
   await page.waitForSelector('.ready')
   await page.keyboard.press('2')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('=')
+  await page.waitForTimeout(700)
+  const shot=()=>page.evaluate(()=>window.shot)
+  const before=await shot()
   await page.keyboard.press('5')
   await page.waitForFunction(()=>window.clips.length===1)
+  const locked=await shot()
+  assert.ok(locked.front[1]>.91)
+  assert.ok(await page.evaluate(()=>window.tilts.filter(y=>y>.16&&y<.90).length)>=4)
+  assert.equal(await page.locator('#plus:visible,#minus:visible,#reset:visible,[data-text=rotate]:visible').count(),0)
+  await page.mouse.move(22,247)
+  await page.mouse.down()
+  await page.mouse.move(250,316,{steps:3})
+  await page.mouse.up()
+  await page.mouse.wheel(0,-350)
+  const client=await page.context().newCDPSession(page)
+  const pinch=(type,xs)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:xs.map((x,id)=>({x,y:308,id}))})
+  await pinch('touchStart',[35,350])
+  await pinch('touchMove',[120,270])
+  await pinch('touchEnd',[])
+  for(const key of ['r','ArrowRight','ArrowDown','-'])await page.keyboard.press(key)
+  await page.waitForTimeout(240)
+  assert.deepEqual(await shot(),locked)
   const track=await page.evaluate(()=>window.clips[0])
   assert.ok(track.loop&&Math.abs(track.period-212/30)<1e-6&&Math.abs(track.duration-track.period)<.04)
+  assert.ok(track.peak>.5&&track.peak<.93)
   const pressed=selector=>page.locator(selector).getAttribute('aria-pressed')
   assert.equal(await pressed('#music'),'true')
   await page.locator('#language').click()
@@ -79,6 +133,7 @@ async function controls(page){
   await page.waitForSelector('body.retro')
   assert.equal(await pressed('#dance'),'true')
   assert.equal(await page.locator('#dance').innerText(),'Dance')
+  assert.match(await page.locator('#stage').getAttribute('aria-label'),/locked/)
   assert.equal(await page.evaluate(()=>window.clips.length),1)
   await page.locator('#music').click()
   assert.equal(await pressed('#music'),'false')
@@ -89,6 +144,30 @@ async function controls(page){
   assert.equal(await pressed('[data-pose="1"]'),'true')
   assert.equal(await page.locator('#music').isVisible(),false)
   assert.equal(new URL(page.url()).searchParams.has('dance'),false)
+  assert.deepEqual(await page.evaluate(()=>window.fades),[[1,240],[0,320],[1,240],[0,320]])
+  await page.waitForSelector('#reset:visible')
+  const after=await shot()
+  for(const key of ['front','lens'])for(let i=0;i<before[key].length;i++)
+    assert.ok(Math.abs(before[key][i]-after[key][i])<.001)
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(z=>window.shot.front[2]>z+.03,after.front[2])
+  // Reverse the entrance before audio starts. No delayed clip should escape.
+  await page.keyboard.press('5')
+  await page.waitForFunction(()=>window.shot.front[1]>.36)
+  await page.keyboard.press('4')
+  await page.waitForSelector('#plus:visible')
+  assert.equal(await pressed('[data-pose="2"]'),'true')
+  assert.equal(await page.evaluate(()=>window.clips.length),2)
+  await page.locator('#stage').focus()
+  await page.keyboard.down('Space')
+  await page.waitForSelector('[data-text=belly]')
+  await page.keyboard.up('Space')
+  await page.keyboard.press('5')
+  await page.waitForFunction(()=>window.clips.length===3)
+  assert.deepEqual(await shot(),locked)
+  await page.keyboard.press('3')
+  await page.waitForSelector('#reset:visible')
+  assert.equal(await pressed('[data-pose="3"]'),'true')
   await page.goto(base+'?dance=1&style=ps1&lang=en')
   await page.waitForSelector('body.ready.retro')
   assert.equal(await pressed('#dance'),'true')
@@ -98,7 +177,7 @@ async function controls(page){
   await page.waitForFunction(()=>window.clips.length===1)
   await page.getByRole('button',{name:'Sit',exact:true}).tap()
   assert.equal(await pressed('#dance'),'false')
-  console.log('Dance shortcut, audio timing, mute, PS1, language, exit, shared link and touch passed')
+  console.log('Camera lock, restore, reversal, fades, mute, PS1, language, shared link and touch passed')
 }
 
 ;(async()=>{

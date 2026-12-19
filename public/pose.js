@@ -106,9 +106,19 @@ function tail(t,rest,loaf,walk,pet,base,bodyRoll,trail,dance) {
       const yaw=out*(1-coil)+(angle+bend*i)*coil
       const fall=[-.6,-.9,-.77,-.25,.05,.04,.06][i]
       const rise=(fall+.49*max(0,sweep))*(1-coil)+(height+.13*i)*coil
-      dir=unit([-cos(yaw),rise,-sin(yaw)])
+      // Uncurl toward the back, keeping every link at its own length
+      // even when its two endpoint directions are almost opposite.
+      const f=smooth(.24+.025*i,1,dance.progress)
+      if(f===1)dir=unit([-cos(yaw),rise,-sin(yaw)])
+      else if(f>0){
+        const start=Math.atan2(dir[2],dir[0])
+        const angle=start+(PI+yaw-start)*f
+        const y=dir[1]+(rise/sqrt(1+rise*rise)-dir[1])*f
+        const h=sqrt(max(0,1-y*y))
+        dir=[h*cos(angle),y,h*sin(angle)]
+      }
     }
-    const stretchTail=dance?1:max(bodyRoll?.haunch||0,trail*rest)
+    const stretchTail=max(dance?.blend||0,bodyRoll?.haunch||0,trail*rest)
     const q=add(p,mul(dir,length*(1+.20*rest+.07*loaf+.1*walk-.18*stretchTail)))
     if(i>=3)q[1]=max(25,q[1])
     // Transport rotation along the chain. The original tip hooks back
@@ -154,13 +164,15 @@ function leg(t,j,sit,loaf,walk,body,recline,dance) {
   paw[2] += walk*(s*((front?24:30)+9*lift)-paw0[2])
   if(front) paw[1]+=10*loaf*(1-loaf)
   let foot=pitch(angle*walk)
-  if(dance){
+  // Stagger the paws so one still bears weight while the other moves.
+  const reach=!dance?0:j===0?smooth(.64,.88,dance.progress):smooth(.76,1,dance.progress)
+  if(reach){
     if(front){
       const [x,lift,z]=dance.paws[j]
-      paw[0]=x
-      paw[1]+=lift
-      paw[2]=z
-      foot=compose(yaw((z-30*s)*.004),pitch(-.011*lift))
+      paw[0]+=reach*(x-paw[0])
+      paw[1]+=reach*lift+8*sin(PI*reach)
+      paw[2]+=reach*(z-paw[2])
+      foot=compose(yaw((z-30*s)*.004*reach),pitch(-.011*lift*reach))
     }else{
       paw[0]+=dance.turning*(22+24*s*sin(4*dance.spin))
       paw[1]+=dance.turning*max(0,18*s*cos(4*dance.spin))
@@ -169,12 +181,12 @@ function leg(t,j,sit,loaf,walk,body,recline,dance) {
   let heel=settle(add(paw,turn(foot,sub(heel0,paw0))),
                     front?[99,38,30*s]:[-69,33,64*s],
                     front?[143,21,35*s]:[-106,31,61*s])
-  if(dance){
+  if(reach){
     if(front){
-      heel=add(paw,turn(foot,sub(heel0,paw0)))
+      heel=mix(heel,add(paw,turn(foot,sub(heel0,paw0))),reach)
     }else{
       heel[0]+=dance.turning*22
-      heel[1]+=paw[1]+dance.turning*16
+      heel[1]+=reach*paw[1]+dance.turning*16
     }
   }
   // Opposing hinge directions at the elbow and stifle.
@@ -189,14 +201,14 @@ function leg(t,j,sit,loaf,walk,body,recline,dance) {
   const elbow=settle(add(add(root,mul(axis,h)),mul(bend,height)),
                      front?[79,128,40*s]:[12,93,69*s],
                      front?[69,20,50*s]:[-15,74,74*s])
-  if(dance){
+  if(reach){
     if(front){
-      elbow[0]+=.44*(heel[0]-99)-.25*(heel[1]-38)
-      elbow[1]+=.42*(heel[1]-38)+.52*dance.lift
-      elbow[2]+=.49*(heel[2]-30*s)-.4*dance.shift
+      elbow[0]+=reach*(.44*(heel[0]-99)-.25*(heel[1]-38))
+      elbow[1]+=reach*(.42*(heel[1]-38)+.52*dance.lift)
+      elbow[2]+=reach*(.49*(heel[2]-30*s)-.4*dance.shift)
     }else{
       elbow[0]+=dance.turning*14
-      elbow[1]+=dance.turning*18+.7*paw[1]
+      elbow[1]+=dance.turning*18+.7*paw[1]*reach
     }
   }
   const k=14+4*j
@@ -298,7 +310,9 @@ function recline(t,rollState,hip,rib){
 // matrices in metres are reused by the next call.
 export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null,dance=null) {
   const [sit,loaf,walk] = weights, t=time, rest=sit+loaf
-  const breath = sin(2.27*t)+.19*sin(4.54*t-.75)
+  const blend=dance?.blend||0, idle=1-blend
+  const breathe=x=>sin(2.27*x)+.19*sin(4.54*x-.75)
+  const breath = dance?idle*breathe(t)+blend*breathe(dance.f/30):breathe(t)
   const phase=t*TAU*1.16
   const sway=walk*sin(phase)*6
   const hip=[-115+41*sit+23*loaf,231-135*sit-138*loaf+walk*4*cos(2*phase)+breath,sway]
@@ -306,10 +320,10 @@ export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null,dance=nul
   if(dance){
     hip[0]+=dance.turning*51
     hip[1]+=dance.turning*31
-    hip[2]-=.25*dance.shift
+    hip[2]-=.25*dance.shift*blend
     rib[0]-=dance.turning*8
-    rib[1]+=dance.lift-19*dance.turning
-    rib[2]-=dance.shift
+    rib[1]+=dance.lift*blend-19*dance.turning
+    rib[2]-=dance.shift*blend
   }
   const r=rollState?.phase>0?recline(t,rollState,hip,rib):null
   const haunch=r?.haunch||0,shoulder=r?.shoulder||0
@@ -332,14 +346,18 @@ export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null,dance=nul
   let orient=compose(yaw(-pan),compose(pitch(nod),compose(roll(tilt),yaw(.966))))
   let neck=compose(pitch(.27*sit+.25*nod),yaw(.36-.39*pan))
   if(dance){
-    const {x,y,pan,chin,cant,turning}=dance
-    const lean=compose(pitch(.99),roll(-cant))
-    orient=compose(lean,compose(yaw(pan),compose(pitch(chin-.99),yaw(.966))))
+    const {x,y,chin,cant,turning}=dance
+    // Interpolate the joint angles around their pivots. Blending matrices
+    // directly shrinks the skull as the chin lifts toward the camera.
+    const lean=compose(yaw(-pan*idle),compose(pitch(nod*idle+.99*blend),roll(tilt*idle-cant*blend)))
+    orient=compose(lean,compose(yaw(dance.pan*blend),compose(pitch((chin-.99)*blend),yaw(.966))))
     const eyes=turn(orient,[46.3,27.55,51.2])
     // Tuck the chin toward the pivot and counterbalance the rotating hips.
-    head=[rib[0]+31-30*turning,rib[1]+105+y-12*turning,
-      -x-.55*eyes[2]+22*sin(dance.spin)]
-    neck=compose(yaw(-.31*pan),compose(pitch(.47+.15*chin),compose(roll(.36*cant),yaw(.36))))
+    head=mix(head,[rib[0]+31-30*turning,rib[1]+105+y-12*turning,
+      -x-.55*eyes[2]+22*sin(dance.spin)],blend)
+    const bend=(.27*sit+.25*nod)*idle+(.47+.15*chin)*blend
+    neck=compose(yaw(-.31*dance.pan*blend),compose(pitch(bend),
+      compose(roll(.36*cant*blend),yaw(.36-.39*pan*idle))))
   }
   if(r){
     const {phase:p,side,back,stir}=r
@@ -362,10 +380,11 @@ export function pose(time,weights,pet=0,lookX=0,lookY=0,rollState=null,dance=nul
   for(let i=0;i<2;i++){
     const root=i?[221,390,8]:[145,391,66], sign=i?-1:1
     const tick=(t+2.45*i)%7.1
-    const flick=dance ? .21*dance.blink+.09*sign*sin(.3*dance.f)*dance.turning:
-      .28*bell(tick,2.4,.09)+.16*bell(tick,2.66,.13)
+    const flick=idle*(.28*bell(tick,2.4,.09)+.16*bell(tick,2.66,.13))+
+      (dance?blend*(.21*dance.blink+.09*sign*sin(.3*dance.f)*dance.turning):0)
+    const twitch=idle*sin(2*t+2*i)+(dance?blend*sin(dance.f/15+2*i):0)
     const contact=r&&sign!==r.side?smooth(.71,1.25,r.phase)*(1-.8*r.stir*bell(r.phase,.89,.33)):0
-    const spread=(.05+.022*sin(2*t+2*i)+flick+.26*pet)*(1-contact)-.56*contact
+    const spread=(.05+.022*twitch+flick+.26*pet)*(1-contact)-.56*contact
     const local=compose(yaw(-.966),compose(roll(sign*spread),compose(pitch(-.6*flick-.21*pet-.61*contact),yaw(.966))))
     write(5+i,root,at(head0,head,orient)(root),compose(orient,local))
   }

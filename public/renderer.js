@@ -288,12 +288,14 @@ export async function createRenderer(canvas){
   const seated=[1,0,0,0]
   function draw(s){
     const {width:w,height:h}=canvas
-    const {yaw,zoom,t,pet,lookX,lookY,strands,roll,dance}=s
-    const weights=dance?seated:roll.weights(s.weights)
+    const {t,pet,lookX,lookY,strands,roll,dance}=s
+    const baseWeights=roll.weights(s.weights)
+    const weights=!dance?baseWeights:dance.seat===1?seated:baseWeights.map((v,i)=>v+(seated[i]-v)*dance.seat)
     const back=dance?0:smooth(.06,1.56,roll.phase)
     const tilt=s.tilt+(s.reduced?0:.32*back*(1-smooth(.14,.95,s.tilt)))
-    const blink=dance?dance.blink:s.blink
-    const bones=dance?pose(dance.f/30,weights,0,0,0,null,dance):pose(t,weights,pet,lookX,lookY,roll)
+    const idle=1-(dance?.blend||0)
+    const blink=dance?s.blink*idle+dance.blink*dance.blend:s.blink
+    const bones=pose(t,weights,pet*idle,lookX,lookY,roll,dance)
     skeleton.set(bones)
     // Loaf corrections are in world coordinates. Release them as the
     // wrists unfold, before the animal turns onto its flank.
@@ -304,11 +306,10 @@ export async function createRenderer(canvas){
     for(let j=0;j<3;j++)u.uFaceFrame.set(u.head.subarray(4*j,4*j+3),j*3)
     u.shut=blink
     u.expression=dance?dance.expression:[0,0,0,0]
+    if(!dance||dance.view<1)camera(s,w,h,weights,back,tilt,bones)
     if(dance){
       if(dance.flash)shine??=sparkPass(g,program,u)
-      danceCamera(u,dance,w,h,s.fit,s.shift,yaw,tilt,zoom)
-    }else{
-      camera(s,w,h,weights,back,tilt,bones)
+      danceCamera(u,dance,w,h,s.fit,s.shift)
     }
     // Keep the lens still when the foremost paw retracts. Its motion
     // affects the rendered skin and picking, never the camera fit.

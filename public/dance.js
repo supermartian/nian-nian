@@ -1,3 +1,5 @@
+import {smooth} from './roll.js'
+
 // The reference has 212 frames at 30 Hz. Interpolate in source-frame time,
 // independently of the display's refresh rate and the scene's idle clock.
 export const duration=212/30
@@ -108,45 +110,73 @@ export const flashes=[
   [98,242,184,4],[112,152,176,11],[158,170,196,-19],[174,248,206,32],
   [186,164,216,40],[196,194,198,5]
 ]
-export function danceAt(seconds){
+export function danceAt(seconds,progress=1){
   const f=(seconds%duration)*30
   const [x,y,pan,chin,cant,blink]=sample(portrait,f)
   const [shift,lift,sweep,angle]=sample(body,f)
   const spin=angle*rad
   const turning=sin(-spin/2)
   const paws=[sample(left,f),sample(right,f)]
-  const flash=flashes.find(([start])=>f>=start&&f<start+9)
-  return {f,x,y,pan:pan*rad,chin:(chin+6)*rad,cant:cant*rad,blink,shift,lift,sweep,spin,
+  const flash=progress===1&&flashes.find(([start])=>f>=start&&f<start+9)
+  // Plant the haunches before placing the forepaws for the first step.
+  const seat=smooth(0,.64,progress)
+  const blend=smooth(.24,1,progress),view=smooth(0,1,progress)
+  return {progress,seat,blend,view,f,x,y,pan:pan*rad,chin:(chin+6)*rad,cant:cant*rad,blink,shift,lift,sweep,spin,
     turning,paws,tailArc:sample(curl,f),flash:flash&&[flash[1],flash[2],f-flash[0]+(flash[0]===0?2:0),flash[3]*rad],
-    expression:[1,1-.38*blink,-.40*pan*rad,.035+.12*blink]}
+    expression:[blend,1-.38*blink,-.40*pan*rad*blend,(.035+.12*blink)*blend]}
 }
 
 export const danceView={yaw:0,tilt:1.16,zoom:1}
 
-// A fixed high camera looking at the cat on the original living-room floor.
-// Never fit to moving bounds here: each footfall would move the camera.
-export function danceCamera(u,d,w,h,fit,shift,yaw,tilt,zoom){
+// Reversing an entrance or exit keeps the same place in the movement.
+export class DanceTransition {
+  selected=false
+  progress=0
+  phase=0
+  get locked(){return this.selected||this.progress>0}
+  get playing(){return this.selected&&this.progress===1}
+  step(dt,reduced){
+    if(!this.selected&&this.phase>131/30&&this.phase<153/30){
+      // Let the feet complete their pivot before moving the camera back.
+      this.phase=min(153/30,this.phase+dt)
+      return
+    }
+    const step=dt/(reduced?.22:1.05)
+    this.progress=this.selected?min(1,this.progress+step):max(0,this.progress-step)
+    if(!this.progress)this.phase=0
+  }
+}
+
+// Orbit around a moving point of interest. Interpolating the two eye
+// positions directly would send the camera through the cat on rear views.
+export function danceCamera(u,d,w,h,fit,shift){
+  const t=d.view,b=1-t
+  const stageSlope=.445*max(.8/fit,.88*h/w)
+  const target=[.096,.20,0]
+  let yaw=danceView.yaw,tilt=danceView.tilt,range=.514,size=stageSlope
+  shift-=.112
+  if(b>0){
+    yaw+=b*Math.atan2(u.front[2],u.front[0])
+    tilt+=b*(Math.asin(u.front[1])-tilt)
+    for(let i=0;i<3;i++)target[i]+=b*(u.eye[i]-u.front[i]*u.focusDepth-target[i])
+    // Interpolate projected scale and distance in log space. A zoomed
+    // close-up then pulls out evenly as the lens widens for the dance.
+    range*=Math.pow(u.focusDepth/range,b)
+    size*=Math.pow(u.lens[1]/size,b)
+    shift+=b*(u.lens[2]-shift)
+  }
   const c=cos(yaw),s=sin(yaw),v=sin(tilt),a=cos(tilt)
-  const size=.445/zoom*max(.8/fit,.88*h/w)
-  // Zoom toward the face while keeping the framing independent of the beat.
-  const close=min(1,max(0,(zoom-1)*.65))
-  const dx=.025*close,dy=.171*close
-  shift=(shift-.112)*(1-close)
-  const range=.514
   u.front=[c*a,v,s*a]
   u.up=[-c*v,a,-s*v]
   u.right=[s,0,-c]
-  u.eye=[.096+dx+range*a*c,.20+dy+range*v,range*a*s]
+  u.eye=target.map((x,i)=>x+range*u.front[i])
   u.lens=[size*w/h,size,shift,2*size/h]
   u.focusDepth=range
   if(!d.flash){u.spark=null;return}
-  // Reproject the original hits onto the wood so changing the viewing
-  // angle or zoom keeps the flashes on their original contact points.
-  const [px,py,age,angle]=d.flash,sa=sin(danceView.tilt),ca=cos(danceView.tilt)
-  const sy=(1-py/135)*.445,sx=(px-207)*.445/135
-  const k=(.20+sa*range)/(sa-ca*sy),x=ca*range-k*(ca+sa*sy)-dx,z=-k*sx
-  const r=s*x-c*z,along=c*x+s*z
-  const depth=range-a*along+(.20+dy)*v
-  u.spark=[.5+.5*r/(depth*u.lens[0]),.5+.5*(shift-(v*along+a*(.20+dy))/(depth*size)),age,angle]
-  u.flare=[size*w/h/.445,size/.445,depth/k]
+  // The shot is locked during playback. Convert the 414 x 270 reference
+  // directly to the fitted viewport, preserving square pixels.
+  const [px,py,age,angle]=d.flash
+  const sx=size*w/h/.445,sy=size/.445
+  u.spark=[.5+(px-207)/(270*sx),.5+.5*shift+(135-py)/(270*sy),age,angle]
+  u.flare=[sx,sy,1]
 }

@@ -89,7 +89,7 @@ vec3 features(vec3 r,vec3 coat){
       if(margin<.12||blink>=1.||abs(e.x)>.92)return ink;
       vec2 iris=vec2(e.x*sign(p.x),e.y);
       if(length(iris-vec2(-.24,.24))<.205&&blink<.75)return vec3(1.,.997,.858);
-      if(expression.x>.5&&length((iris-expression.zw)*vec2(1.22,1.))<.86*expression.y)
+      if(length((iris-expression.zw)*vec2(1.22,1.))<.86*expression.y*expression.x)
         return vec3(.062,.041,.048);
       if(abs(iris.x)+.23*iris.y*iris.y<.255)return vec3(.054,.036,.046);
       return mix(vec3(.77,.69,.34),vec3(.28,.31,.18),floor((iris.y+1.)*2.)*.25);

@@ -2,7 +2,7 @@ import {setLabel,setText,text} from './language.js'
 import {createRenderer} from './renderer.js'
 import {closure} from './blink.js'
 import {BellyRoll} from './roll.js'
-import {danceAt,danceView} from './dance.js'
+import {danceAt,DanceTransition} from './dance.js'
 import {soundtrack} from './music.js'
 
 const $=id=>document.getElementById(id)
@@ -19,7 +19,8 @@ let spaceDown=false
 let renderer,timeout,mode='',chosen=0,petUntil=0,lastHeart=-Infinity
 const retro=$('retro')
 const dance=$('dance'),music=$('music')
-let previousView=null,sound=true
+const dancing=new DanceTransition()
+let sound=true
 const track=soundtrack(()=>{
   sound=false
   music.setAttribute('aria-pressed','false')
@@ -76,56 +77,74 @@ function fit(){
   scene.shift=(low-high)/h
   scene.reframe=true
 }
+function syncView(){
+  const locked=dancing.locked
+  document.body.classList.toggle('locked',locked)
+  setLabel(canvas,locked?'danceStage':'stage')
+  setLabel(music.parentElement,locked?'music':'view')
+  setText(petTip,dancing.selected?'dancing':scene.roll.bellyUp?'belly':'pet')
+}
 function setDance(on,autoplay=false){
   cancelInput()
-  track.reset()
+  // Keep the exact view last shown, including a partially damped drag.
+  if(!dancing.locked)for(const key in camera)camera[key]=scene[key]
+  dancing.selected=on
   if(on){
-    previousView={...camera}
-    Object.assign(camera,danceView)
-    scene.dance=danceAt(0)
-    if(autoplay)sound=false
-    track.play(sound)
+    scene.roll.wake()
+    // Rise from the flank into a sit instead of standing, taking a step,
+    // then sitting straight back down to start the dance.
+    if(scene.roll.active)targetPose(0)
+    if(autoplay){sound=false;dancing.progress=1}
+    if(dancing.playing)track.play(sound,dancing.phase)
+    else if(sound)track.prepare()
   }else{
-    Object.assign(camera,previousView)
-    previousView=null
-    scene.dance=null
+    track.stop()
+    targetPose(chosen)
   }
-  Object.assign(scene,camera)
-  scene.reframe=true
+  syncView()
   music.hidden=!on
   music.setAttribute('aria-pressed',String(sound&&on))
   dance.setAttribute('aria-pressed',String(on))
   for(const b of poses)b.setAttribute('aria-pressed',String(!on&&+b.dataset.pose===chosen))
-  setText(petTip,on?'dancing':scene.roll.bellyUp?'belly':'pet')
   const url=new URL(location.href)
   if(on)url.searchParams.set('dance','1')
   else url.searchParams.delete('dance')
   history.replaceState(history.state,'',url)
 }
-dance.onclick=()=>setDance(!scene.dance)
+dance.onclick=()=>setDance(!dancing.selected)
 music.onclick=()=>{
   sound=!sound
   music.setAttribute('aria-pressed',String(sound))
-  track.play(sound)
+  if(dancing.playing)track.play(sound,track.time())
+  else if(sound)track.prepare()
+}
+function targetPose(index){
+  if(anim?.index===index||(!anim&&scene.weights[index]===1))return
+  if(scene.dance?.seat===1){
+    // This part of the transition is fully seated. Set the new destination
+    // before the feet start to unfold, skipping the previous idle pose.
+    anim=null
+    scene.weights=scene.weights.map((_,i)=>Number(i===index))
+  }else anim={index,from:scene.weights.slice(),time:now()}
 }
 function change(index){
   if(!renderer)return
-  if(scene.dance)setDance(false)
-  scene.roll.wake()
-  if(index===chosen)return
   chosen=index
-  anim={from:scene.weights.slice(),time:now()}
+  if(dancing.selected)setDance(false)
+  else targetPose(index)
+  scene.roll.wake()
   for(const b of poses)b.setAttribute('aria-pressed',String(+b.dataset.pose===index))
 }
-function zoom(x){camera.zoom=clamp(x,.73,3.35)}
+function zoom(x){if(!dancing.locked)camera.zoom=clamp(x,.73,3.35)}
 function orbit(dx,dy){
+  if(dancing.locked)return
   camera.yaw+=dx
   camera.tilt=clamp(camera.tilt+dy,-.082,1.465)
 }
 function reset(){
-  const view=scene.dance?danceView:home
-  camera.yaw=view.yaw+Math.round((camera.yaw-view.yaw)/(Math.PI*2))*Math.PI*2
-  camera.tilt=view.tilt
+  if(dancing.locked)return
+  camera.yaw=home.yaw+Math.round((camera.yaw-home.yaw)/(Math.PI*2))*Math.PI*2
+  camera.tilt=home.tilt
   camera.zoom=1
 }
 function heart(x,y){
@@ -154,7 +173,7 @@ function spacing(){
 }
 function point(e){return {x:e.clientX,y:e.clientY}}
 canvas.addEventListener('pointerdown',e=>{
-  if(!renderer)return
+  if(!renderer||(dancing.locked&&pointers.size))return
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId,point(e))
   if(pointers.size>1){
@@ -163,9 +182,9 @@ canvas.addEventListener('pointerdown',e=>{
     return
   }
   const x=e.clientX/canvas.clientWidth, y=e.clientY/canvas.clientHeight
-  mode=e.button===0&&!e.shiftKey&&renderer.pick(x,y,true)?'pet':'turn'
+  mode=e.button===0&&!e.shiftKey&&renderer.pick(x,y,true)?'pet':dancing.locked?'':'turn'
   if(mode==='pet')touch(x,y)
-  canvas.className=mode==='pet'?'petting':'dragging'
+  canvas.className=mode==='pet'?'petting':mode==='turn'?'dragging':''
 })
 canvas.addEventListener('pointermove',e=>{
   if(!renderer)return
@@ -253,9 +272,11 @@ function cancelInput(){
 window.addEventListener('blur',cancelInput)
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)cancelInput()
-  if(scene.dance){
-    if(document.hidden)track.stop()
-    else track.play(sound)
+  if(dancing.playing){
+    if(document.hidden){
+      dancing.phase=track.time()
+      track.stop()
+    }else track.play(sound,dancing.phase)
   }
   previous=0
 })
@@ -271,19 +292,28 @@ function frame(ms){
   if(anim){
     let f=clamp((now()-anim.time)/(reduced?.15:.85),0,1)
     f=f*f*(3-2*f)
-    scene.weights=anim.from.map((v,i)=>v*(1-f)+Number(i===chosen)*f)
+    scene.weights=anim.from.map((v,i)=>v*(1-f)+Number(i===anim.index)*f)
     if(f>=1)anim=null
   }
   const contact=!!scene.touch||spaceDown, wasUp=scene.roll.bellyUp
-  if(scene.dance)scene.dance=danceAt(track.time())
-  else scene.roll.step(dt,contact,scene.weights,scene.yaw)
-  if(scene.roll.bellyUp!==wasUp)setText(petTip,scene.roll.bellyUp?'belly':'pet')
+  const wasLocked=dancing.locked,wasPlaying=dancing.playing
+  if(!wasLocked||scene.roll.active)scene.roll.step(dt,contact&&!wasLocked,scene.weights,scene.yaw)
+  if(wasLocked&&!scene.roll.phase){
+    dancing.step(dt,reduced)
+    if(dancing.playing){
+      if(!wasPlaying)track.play(sound,dancing.phase)
+      dancing.phase=track.time()
+    }
+  }
+  scene.dance=dancing.progress>0?danceAt(dancing.phase,dancing.progress):null
+  if(wasLocked&&!dancing.locked)syncView()
+  if(!dancing.selected&&scene.roll.bellyUp!==wasUp)setText(petTip,scene.roll.bellyUp?'belly':'pet')
   const petting=contact||time<petUntil
   scene.pet+=(Number(!!petting)-scene.pet)*smooth(petting?9:3.8)
   scene.blink=closure(scene.t,scene.pet)
   scene.lookX+=((scene.touch?(.53-scene.touch.x)*.72:0)-scene.lookX)*smooth(5)
   scene.lookY+=((scene.touch?(.35-scene.touch.y)*.19:0)-scene.lookY)*smooth(6)
-  scene.moving=!!anim||scene.roll.moving
+  scene.moving=!!anim||scene.roll.moving||(dancing.locked&&!dancing.playing)
   for(const key in camera){
     const d=camera[key]-scene[key]
     if(Math.abs(d)>.002)scene.moving=true

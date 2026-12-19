@@ -7,6 +7,9 @@ body.ready #stage{opacity:1}
 #stage.dragging{cursor:grabbing}
 #stage.pettable{cursor:pointer}
 #stage.petting{cursor:grabbing}
+.locked #stage:not(.pettable):not(.petting){cursor:default}
+.locked .tips i,.locked .tips>span:last-child,.locked .rail button:not(#music),
+.locked .rail:has(#music[hidden]){display:none}
 .light,#hearts{pointer-events:none}
 .light{background:radial-gradient(ellipse 44% 23% at top left,#41281266,transparent 83%),linear-gradient(0deg,#49280939,transparent 20%)}
 header{display:flex;justify-content:space-between;align-items:center;position:fixed;left:max(var(--margin),env(safe-area-inset-left));right:max(var(--margin),env(safe-area-inset-right));top:max(26px,env(safe-area-inset-top));pointer-events:none}

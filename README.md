@@ -32,9 +32,11 @@
 
 [![黏黏歪头、点地，在原客厅里转一圈](preview/dance.webp)](https://niannian-cat.pages.dev/?dance=1)
 
-点 **跳舞**，镜头切到正前方俯拍，黏黏跟着音乐循环跳舞。拖动空白处可转动镜头，喇叭按钮控制音乐。再点一次 **跳舞** 恢复之前的视角和姿势。直接打开[原版舞蹈](https://niannian-cat.pages.dev/?dance=1)或 [PS1 版舞蹈](https://niannian-cat.pages.dev/?dance=1&style=ps1)时默认静音，点喇叭即可听到音乐。
+点 **跳舞** 或按 `5`，黏黏在原客厅里坐稳、抬头，前爪先后就位。镜头用约 1.05 秒移到正前方俯拍，跳舞期间锁定。再点一次恢复之前的姿势、角度和缩放，也可以直接选另一个姿势。转圈途中切换时，黏黏会顺势转完再接下个动作。
 
-[动作时间表](public/dance.js)按参考视频的 30 帧/秒、212 帧编排歪头、眯眼、交替点地和甩尾。[Wasm SIMD](src/groom.cpp)在蒙皮后旋转身体和毛流，客厅与窗光保持原位。开场和九次点地的[蓝白星闪](public/spark.js)按地板上的落点投影，拍照时一起保存。开启音乐后，[播放时钟](public/music.js)与参考视频的 7.07 秒音轨同步。
+音乐用 0.24 秒淡入、0.32 秒淡出，点喇叭可随时静音或恢复。直接打开[原版舞蹈](https://niannian-cat.pages.dev/?dance=1)或 [PS1 版舞蹈](https://niannian-cat.pages.dev/?dance=1&style=ps1)时默认静音。
+
+[动作时间表](public/dance.js)按参考视频的 30 帧/秒、212 帧编排歪头、眯眼、交替点地和甩尾。[Wasm SIMD](src/groom.cpp)在蒙皮后旋转身体和毛流，客厅与窗光保持原位。开场和九次点地的[蓝白星闪](public/spark.js)按参考画面坐标适配屏幕，拍照时一起保存。开启音乐后，[播放时钟](public/music.js)与参考视频的 7.07 秒音轨同步。
 
 ### PS1 画面
 
