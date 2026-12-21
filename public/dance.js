@@ -24,27 +24,27 @@ function sample(keys,f){
 }
 
 // Frame, horizontal and vertical head displacement (mm), yaw, chin lift,
-// ear-to-ear tilt (degrees in the camera plane), lid closure. The first
-// phrase holds eye contact. The head spots the turn before the shoulders.
+// ear-to-ear tilt (degrees in the camera plane), lid closure. The lids
+// come together on the beat, rest in contact, then ease open more slowly.
 const portrait=[
   [0,0,0,0,47,-12,0],[6,2,3,1,50,-8,0],[14,0,-2,0,47,-7,0],
   [20,-1,-1,-2,47,-5,0],[25,-3,-4,-2,46,-5,0],[30,-2,5,1,52,-4,0],
   [39,-1,6,1,52,-3,0],[45,-1,3,0,50,-3,0],[48,-2,-2,0,44,0,.05],
-  [51,0,-9,4,37,3,.49],[55,-4,-4,13,38,11,.61],[60,-10,-8,8,39,6,.60],
-  [64,-14,-5,-2,42,8,.57],[67,-14,0,-6,45,15,.44],[71,-6,4,-10,49,20,.34],
-  [75,-11,5,-12,51,16,.11],[78,-14,6,-22,52,2,0],[81,-14,4,-22,50,-7,0],
+  [51,0,-9,4,37,3,.58],[55,-4,-4,13,38,11,1],[60,-10,-8,8,39,6,1],
+  [64,-14,-5,-2,42,8,.99],[67,-14,0,-6,45,15,.73],[71,-6,4,-10,49,20,.23],
+  [75,-11,5,-12,51,16,.04],[78,-14,6,-22,52,2,0],[81,-14,4,-22,50,-7,0],
   [85,-11,0,-18,48,-6,0],[88,-14,7,-15,52,4,0],[91,-19,6,-8,53,16,.03],
   [95,-17,0,-7,49,16,.03],[100,-22,-5,-6,46,17,.07],
   [105,-17,-4,-4,41,5,.31],[108,-13,-8,-6,39,0,.18],
-  [111,-7,-1,-15,45,-19,.06],[114,-6,3,-14,50,-23,.28],
-  [117,-8,4,-14,51,-20,.67],[120,-7,3,-10,50,-13,.62],
-  [122,-4,-3,0,47,-7,.44],[125,6,-10,11,42,-13,.25],[128,4,-9,8,42,-13,.21],
+  [111,-7,-1,-15,45,-19,.08],[114,-6,3,-14,50,-23,.64],
+  [117,-8,4,-14,51,-20,1],[120,-7,3,-10,50,-13,1],
+  [122,-4,-3,0,47,-7,.86],[125,6,-10,11,42,-13,.41],[128,4,-9,8,42,-13,.21],
   [131,-4,-10,-2,37,-4,.35],[133,-7,-6,-17,41,2,.4],
   [135,-4,5,-27,42,5,.18],[138,0,7,-22,37,2,.05],[141,0,7,-19,35,0,.04],
   [144,0,8,-24,40,-3,.08],[147,1,3,-22,44,-5,.16],[150,5,-3,-5,45,-14,.14],
   [153,2,1,0,47,-8,.06],[156,0,0,-6,47,-9,0],[160,-1,-3,-10,46,-22,0],
-  [164,-3,-2,-6,46,-11,0],[167,-4,2,2,48,0,0],[171,-3,-2,10,44,11,.07],
-  [175,-5,0,5,47,9,.11],[179,-14,6,-3,50,12,0],[185,-5,3,-7,51,23,0],
+  [164,-3,-2,-6,46,-11,0],[167,-4,2,2,48,0,.04],[171,-3,-2,10,44,11,.78],
+  [175,-5,0,5,47,9,1],[179,-14,6,-3,50,12,.98],[185,-5,3,-7,51,23,.19],
   [189,-7,4,-12,53,18,0],[192,-12,4,-20,52,0,0],[196,-15,3,-23,50,-7,0],
   [200,-13,-1,-21,47,-6,0],[204,-13,-1,-15,48,3,.03],[208,-11,0,-9,48,7,.07],
   [212,0,0,0,47,-12,0]
@@ -122,9 +122,12 @@ export const flashes=[
 ]
 export function danceAt(seconds,progress=1){
   const f=(seconds%duration)*30
-  const [x,y,pan,chin,cant,lids]=sample(portrait,f)
+  const [x,y,pan,chin,cant,blink]=sample(portrait,f)
   const [opening]=sample(jawKeys,f)
-  const blink=max(min(.98,1.5*lids),.90*smooth(166,174,f)*(1-smooth(176,184,f)))
+  // The tip follows the chin by about 70 ms. Gate it on the current
+  // opening as well so it retracts before contact, even on a fast exit.
+  const [follow]=sample(jawKeys,f-2.1)
+  const tongue=smooth(.12,.65,opening)*smooth(.08,.83,follow)
   const [shift,lift,sweep,angle]=sample(body,f)
   const spin=angle*rad
   const turning=sin(-spin/2)
@@ -134,7 +137,7 @@ export function danceAt(seconds,progress=1){
   const seat=smooth(0,.64,progress)
   const blend=smooth(.24,1,progress),view=smooth(0,1,progress)
   return {progress,seat,blend,view,f,x,y,pan:pan*rad,chin:(chin+6+opening*3)*rad,cant:cant*rad,blink,shift,lift,sweep,spin,
-    jaw:opening*blend,
+    jaw:opening*blend,tongue:tongue*blend,
     turning,paws,tailArc:sample(curl,f),flash:flash&&[flash[1],flash[2],f-flash[0]+(flash[0]===0?2:0),flash[3]*rad],
     expression:[blend,1-.38*blink,-.40*pan*rad*blend,(.035+.12*blink)*blend]}
 }

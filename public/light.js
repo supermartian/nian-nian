@@ -1,5 +1,5 @@
 // WebGL 2 passes. Positions and brush coordinates share the model's metre scale.
-import {faceGLSL,bareGLSL} from './face.js'
+import {faceGLSL,bareGLSL,lidGLSL} from './face.js'
 
 export const pre = `#version 300 es
 precision highp float;
@@ -163,6 +163,7 @@ out vec4 pixel;
 void main(){
   vec3 n=normalize(nrm),v=normalize(eye-world);
   vec3 c=pawFur(texture(coat,uv,-.45).rgb,rest,padDistance(rest));
+  if(rest.y>.325&&rest.x>.13)c=innerCorner(rest,c);
   float shadow=visible(world);
   vec3 lit=illuminate(c,world,n,v,shadow,0.);
   if(rest.y>.275 && rest.x>.092)
@@ -300,7 +301,9 @@ void main(){
   len*=smoothstep(-.85,.55,dist);
   float pinna=smoothstep(.393,.414,r.y)*smoothstep(.17,.204,r.x);
   vec3 tuft=sin(r.yzx*681.+sin(r.zxy*327.));
-  rootColor=vec4(pawFur(textureLod(coat,st,.23).rgb,r,dist),len);
+  vec3 fur=pawFur(textureLod(coat,st,.23).rgb,r,dist);
+  if(r.y>.325&&r.x>.13)fur=innerCorner(r,fur);
+  rootColor=vec4(fur,len);
   rootTuft=vec4(tuft,(r.y<.014?-1.:1.)*(1.-.62*pinna));
   gl_Position=vec4(0,0,0,1);
 }`
@@ -360,6 +363,43 @@ void main(){
   lit*=.836+.22*seed.z+.104*t+.021*tuft.x;
   lit+=vec3(1.,.87,.68)*(.045*sheen*sheen*shade+.018*t);
   tint=vec4(lit,(.72+.26*seed.x)*smoothstep(-.265,.035,facing));
+}`
+// Keep moving eyelid UVs out of the full coat pass. Only the small set of
+// socket roots grows short outward-pointing hairs on the exposed lid.
+export const lidVS=pre+view+samples+lightModel+bareGLSL+lidGLSL+`
+layout(location=0) in vec3 ids;
+layout(location=1) in vec2 weights;
+layout(location=2) in vec2 local;
+layout(location=3) in vec4 seed;
+uniform float shut;
+out vec4 tint;
+out vec2 sideT;
+void main(){
+  vec3 face=vec3(local/512.,0.);
+  vec2 q=catSocket(face);
+  vec2 edge=margins(q.x/(10.45-.94*shut),shut);
+  float gap=max(q.y-edge.x,edge.y-q.y);
+  float growth=smoothstep(.05,1.45,gap)*(1.-smoothstep(1.05,1.36,length(q/vec2(10.45,9.))));
+  if(growth<.05){gl_Position=vec4(3.,3.,3.,1.);return;}
+  ivec3 j=ivec3(ids);
+  vec3 w=vec3(weights,1.-weights.x-weights.y);
+  vec3 p=pos(j.x)*w.x+pos(j.y)*w.y+pos(j.z)*w.z;
+  vec3 n=lidNormal(face,q),v=normalize(eye-p);
+  float spread=sign(face.x);
+  float slope=(q.y>edge.x?.33:-.22)+.5*(seed.y-.5);
+  vec3 d=normalize(uFaceFrame*vec3(.83205*spread,slope,-.5547*spread)+n*.08);
+  vec3 across=normalize(cross(v,d)+vec3(.00001));
+  float s=float((gl_VertexID&1)*2-1),t=.5*float(gl_VertexID>>1);
+  float length=(.00085+.00155*seed.x)*growth;
+  float width=.000052+.000063*seed.z+.14*lens.w*dot(eye-p,front);
+  p-=n*.003*influence(p);
+  vec3 tip=p+length*(d*t+n*t*(1.-t)*.72)+across*(s*width*(1.-.94*t));
+  gl_Position=project(tip);
+  vec3 fur=lidAlbedo(face,q,edge,shut);
+  float shadow=texture(sun,lightSpace(p+n*.002)-vec3(0.,0.,.0031));
+  vec3 c=illuminate(fur,p,n,v,shadow,1.);
+  tint=vec4(c*(.82+.30*seed.w+.09*t),.78*growth*smoothstep(.0,.30,dot(n,v)));
+  sideT=vec2(s,t);
 }`
 export const hairFS=pre+`
 in vec4 tint;

@@ -47,6 +47,12 @@ inline V morph(const Delta& delta,float a,float b){
 static Rest bind[capacity];
 static Sample output[capacity];
 static Hair hair[maximum];
+// A short second groom shares the base skin anchors. Its two UV slots
+// hold signed head-local coordinates in 1/512 mm for the moving lids.
+static Hair lidHair[2048];
+static unsigned lidCount;
+API(lidRoots) Hair* lidRoots(){return lidHair;}
+API(lidCount) unsigned lidRootCount(){return lidCount;}
 static float cumulative[tris];
 constexpr unsigned binBits=17, binCount=1u<<binBits;
 static unsigned first[binCount];
@@ -79,7 +85,7 @@ inline float sine(float x){ // low amplitude hair whorls
 
 // Head-local mandible. Positions, normals and hair directions all rotate
 // about the same transverse axis. The throat tapers into the fixed neck.
-struct Chin { unsigned index; float weight,fold; };
+struct Chin { unsigned index; float weight,fold,roll; };
 static Chin chin[1024];
 static unsigned chinCount;
 API(jaw) void jaw(float c,float s){
@@ -88,12 +94,13 @@ API(jaw) void jaw(float c,float s){
  const V hinge=h.p+h.x*.21630f+h.y*.33255f+h.z*.08420f-forward*.042f;
  const V dy=h.y*(c-1.f)+forward*s,dz=forward*(c-1.f)-h.y*s;
  // The tucked centre peels away first, then follows the mandible.
- const V unfold=h.y*(S(0,.055f,s)*(.00335f-.014f*s));
+ const V unfold=h.y*(S(0,.052f,s)*(.00395f-.0175f*s));
+ const V roll=h.y*S(0,.066f,s);
  auto delta=[&](V v){return dy*dot(h.y,v)+dz*dot(forward,v);};
  for(unsigned k=0;k<chinCount;k++){
    const auto &m=chin[k];
    auto &o=output[m.index];
-   o.p+=delta(o.p-hinge)*m.weight-unfold*m.fold;
+   o.p+=delta(o.p-hinge)*m.weight-unfold*m.fold+roll*m.roll;
    o.n=unit(o.n+delta(o.n)*m.weight);
    o.flow+=delta(o.flow)*m.weight;
  }
@@ -131,22 +138,29 @@ API(init) float init(int count){
      // the lower side of the mesh seam, not a cut through the whisker pads.
      bool rim=(i>=42826&&i<=42829)||(i>=42833&&i<=42837)||
               (i>=42839&&i<=42845)||(i>=42849&&i<=42858)||
-              (i>=42860&&i<=42870);
+              (i>=42860&&i<=42862)||i==42864||i==42865||i==42870;
      float neck=S(-.042f,-.006f,depth)*S(-.070f,-.053f,v);
      float jaw=neck*S(.031f,.011f,absf(lateral))*S(-.044f,-.052f,v);
-     float fold=0;
+     float fold=0,lipRoll=0;
+     float x=absf(lateral-.00025f);
+     float arc=__builtin_sqrtf(__builtin_fmaxf(0,1-sq(x/.00665f)));
      if(rim){
        // The lip is tucked into the centre of the muzzle when closed.
        // Unfold this high point as the chin drops, keeping the corners still.
-       float x=absf(lateral-.00035f);
-       float spread=S(.0078f,.0016f,x);
+       float spread=S(.0072f,.004f,x);
        float roll=sat((v+.0464f)/.0081f);
-       jaw=__builtin_fmaxf(jaw,__builtin_fminf(spread,.37f+.63f*roll));
+       jaw=__builtin_fmaxf(jaw,__builtin_fminf(spread,(.31f+.69f*roll)*(.24f+.76f*arc)));
        fold=S(-.046f,-.037f,v)*S(.0057f,.001f,x);
+     }else if(depth>.004f&&x<.010f&&v>-.045f){
+       // Unroll the lip just below the nose onto a shallow ellipse.
+       // Feather the displacement into the pads, leaving the nose fixed.
+       float band=S(-.0368f,-.0387f,v)*S(-.045f,-.043f,v)*S(.010f,.0065f,x);
+       lipRoll=band*__builtin_fminf(.0022f,__builtin_fmaxf(-.0012f,-.04295f+.0036f*arc-v));
+       if(i==42863||i==42869)lipRoll=-.0428f-v;
      }
-     if(jaw>0){
+     if(jaw>0||lipRoll!=0){
        if(chinCount>=1024)return -1;
-       chin[chinCount++]={i,jaw,fold};
+       chin[chinCount++]={i,jaw,fold,lipRoll};
      }
    }
    float cap=.00295f-.28f*u+.155f*v-8.f*u*u-3.f*v*v;
@@ -195,6 +209,7 @@ API(init) float init(int count){
  }
  // Prefixes are independent uniform area samples, so quality can change in motion.
  seed=30051;
+ lidCount=0;
  for(int i=0;i<count;i++){
    unsigned bits=randomBits();
    float target=(float(bits>>8)/16777216.f)*area;
@@ -208,6 +223,15 @@ API(init) float init(int count){
    auto uv=[&](int k){auto v=model.vertices;return (x*v[f.a].uv[k]+y*v[f.b].uv[k]+(255-x-y)*v[f.c].uv[k]+127)/255;};
    f.u=uv(0);f.v=uv(1);
    for(B &s:f.seed)s=B(randomBits()>>24);
+   if(bind[f.a].p[3]!=0&&lidCount<2048){
+     V p=(bind[f.a].p*float(x)+bind[f.b].p*float(y)+bind[f.c].p*float(255-x-y))*(1/255.f);
+     float u=(p[0]-.2163f)*.83205f-(p[2]-.0842f)*.5547f,v=p[1]-.35355f;
+     if(sq((absf(u)-.0255f)/.015f)+sq(v/.013f)<1){
+       auto &strand=lidHair[lidCount++];
+       strand=f;
+       strand.u=short(u*512000.f);strand.v=short(v*512000.f);
+     }
+   }
  }
  return area;
 }

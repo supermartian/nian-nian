@@ -36,7 +36,9 @@
 
 音乐用 0.24 秒淡入、0.32 秒淡出，点喇叭可随时静音或恢复。直接打开[原版舞蹈](https://niannian-cat.pages.dev/?dance=1)或 [PS1 版舞蹈](https://niannian-cat.pages.dev/?dance=1&style=ps1)时默认静音。
 
-黏黏在前爪点地和歪头时眯眼，转身前合嘴。眯眼参考了 [Sailia 的舞蹈视频](https://x.com/sailiacts/status/2134819415875334388)，张嘴动作参考了[小猫抬头叫](https://tenor.com/view/kittens-meow-kitty-adorable-cute-gif-15622537)和[歪头轻叫](https://tenor.com/view/cat-kitten-meow-meowing-small-gif-204026436300598289)的实拍。[口腔网格](public/jaw.js)沿原来的唇缝分开，上唇和胡须留在原位，下巴向下、向后转。开口稍大时能看到下唇内侧的舌尖。原版和 PS1 版共用下颌和眼睑的动画曲线。
+黏黏在前爪点地和歪头时眯眼，短暂合眼后慢慢睁开，转身前合嘴。眯眼参考了 [Sailia 的舞蹈视频](https://x.com/sailiacts/status/2134819415875334388)，张嘴动作参考了[小猫抬头叫](https://tenor.com/view/kittens-meow-kitty-adorable-cute-gif-15622537)和[歪头轻叫](https://tenor.com/view/cat-kitten-meow-meowing-small-gif-204026436300598289)的实拍。
+
+[口腔网格](public/jaw.js)沿唇缝分开，嘴角由连续的二次贝塞尔曲线连接。下颌先向下、向后转，舌尖约晚 70 毫秒抬起，合嘴前回落。原版和 PS1 版共用下颌、舌头和眼睑的动画曲线。
 
 [动作时间表](public/dance.js)按参考视频的 30 帧/秒、212 帧编排歪头、眯眼、交替点地和甩尾。[Wasm SIMD](src/groom.cpp)在蒙皮后旋转身体和毛流，客厅与窗光保持原位。开场和九次点地的[蓝白星闪](public/spark.js)按参考画面坐标适配屏幕，拍照时一起保存。开启音乐后，[播放时钟](public/music.js)与参考视频的 7.07 秒音轨同步。
 
@@ -102,7 +104,7 @@ python3 -m http.server 8797 --bind 127.0.0.1 --directory public
 | 爪垫 | [曲面生成器](tools/paws.py)将 24 块肉垫的 10,104 个顶点按重心坐标绑定到脚掌。渲染时按距垫缘的距离控制毛根分布和接触阴影，触摸时垫面随脚掌下压。 |
 | 毛色 | ImageGen 生成[毛色样本](art/fur.png)、[脸部投影](art/face.png)和[闭眼毛纹](art/lids.png)。[烘焙程序](tools/coat.cpp)沿曲面毛流采样，在绑定空间定位斑纹，输出 4096 × 4096 的 WebP。 |
 | 毛发与触摸 | [C++ / Wasm SIMD](src/groom.cpp)混合骨矩阵、更新网格并检测触摸。[WebGL 2](public/renderer.js)按三角形面积分布毛根，绘制渐细的毛发。全身被毛在桌面和触屏设备的实时上限分别为 38 万和 24 万根，拍照时绘制 45 万根。另有 16,800 根[脚底短绒](public/light.js)沿垫缘分布，独立于全身毛发的动态采样。 |
-| 眼睛与胡须 | [眼睑](public/face.js)按两眼各自的轮廓遮挡角膜和高光。[自然眨眼](public/blink.js)合拢 105 毫秒、闭合 64 毫秒、睁开 188 毫秒。34 根胡须和眉须由贝塞尔曲线生成。 |
+| 眼睛与胡须 | [眼睑](public/face.js)与[眼周短毛](public/light.js)共用开合曲线，眼角毛色与泪沟独立于眼睑移动。[自然眨眼](public/blink.js)合拢 105 毫秒、闭合 64 毫秒、睁开 188 毫秒。34 根胡须和眉须由贝塞尔曲线生成。 |
 
 ## 渲染性能
 

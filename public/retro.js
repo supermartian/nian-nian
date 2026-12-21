@@ -83,7 +83,7 @@ vec3 features(vec3 r,vec3 coat){
     float blink=floor(5.*shut+.5)/5.;
     e.y*=1.-.12*expression.x;
     float arch=sqrt(max(0.,1.-e.x*e.x));
-    float seam=-.21+.21*e.x*e.x;
+    float seam=-.21+.21*e.x*e.x+expression.x*smoothstep(.4,1.,blink)*.28*(1.-e.x*e.x);
     float upper=mix(arch*.89,seam,blink),lower=mix(-arch,seam,blink);
     float margin=min(upper-e.y,e.y-lower);
     if(abs(e.x)<=1.&&margin>-.13){

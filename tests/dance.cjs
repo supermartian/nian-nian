@@ -46,14 +46,16 @@ async function raster(page){
       // small opening under the nose should expose lining and tongue.
       const pose=danceAt(116/30)
       const open=frame(pose,retro),closed=frame({...pose,jaw:0},retro)
-      let cavity=0,tongue=0
+      const flat=frame({...pose,tongue:0},retro)
+      let cavity=0,tongue=0,curl=0
       for(let y=230;y<265;y++)for(let x=381;x<438;x++){
         const i=4*((539-y)*828+x)
+        if(Math.abs(open[i]-flat[i])>12)curl++
         if(closed[i+1]-open[i+1]<25)continue
         if(open[i]<70&&open[i+1]<44)cavity++
         if(open[i]>=70&&open[i]<165&&open[i]-open[i+1]>28&&open[i+1]<86)tongue++
       }
-      mouths.push({retro,cavity,tongue})
+      mouths.push({retro,cavity,tongue,curl})
       const back=frame(danceAt(141/30),retro)
       if(back.filter((v,i)=>Math.abs(v-first[i])>20).length<30000)throw Error('Missing turn')
     }
@@ -61,9 +63,10 @@ async function raster(page){
   })
   console.log(result)
   assert.equal(result.checks,20)
-  for(const {cavity,tongue} of result.mouths){
+  for(const {cavity,tongue,curl} of result.mouths){
     assert.ok(cavity>12&&cavity<260)
     assert.ok(tongue>2&&tongue<115)
+    assert.ok(curl>0&&curl<115)
   }
   assert.ok(result.maxError<5)
   assert.equal(result.gl,0)

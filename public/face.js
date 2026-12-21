@@ -11,6 +11,15 @@ vec2 catSocket(vec3 p) {
     return vec2(x, p.y - .20*sign(p.x) - .15*x);
 }
 
+// The baked tear markings sit just below the moving lids. Feather the
+// deep crease into the cinnamon fur on both skin and individual hairs.
+vec3 innerCorner(vec3 rest, vec3 colour) {
+    vec3 p = catFacePoint(rest);
+    vec2 r = (catSocket(p)+vec2(10.75,10.2))/vec2(5.3,7.5);
+    float amount = (1.-smoothstep(.12,1.42,dot(r,r)))*smoothstep(-5.,1.,p.z);
+    return colour+amount*max(vec3(0.),vec3(.59,.43,.34)-colour)*.70;
+}
+
 float bare(vec3 rest) {
     if (rest.y < .307 || rest.y > .372 || rest.z < .041) return 0.;
     vec3 p = catFacePoint(rest);
@@ -24,58 +33,82 @@ float bare(vec3 rest) {
 }
 `;
 
-export const faceGLSL = /* glsl */ `
+// Surface and fine lid hairs share the same aperture, in face-local mm.
+export const lidGLSL = /* glsl */ `
 uniform mat3 uFaceFrame;
 uniform sampler2D lids;
 uniform vec4 expression;
 
+vec2 margins(float x, float blink) {
+    float u = clamp(x,-1.,1.);
+    float arch = max(0.,1.-u*u);
+    float aperture = pow(arch,.51+.24*blink);
+    float squint = expression.x*smoothstep(.24,.98,blink);
+    float seam = -.22 + .075*u*u + .035*u*u*u + squint*(.267-.215*u*u);
+    float lead = blink*(1.-blink);
+    float upper = mix(aperture*(.752+.09*u*u+.14*expression.x)+.047*u, seam, blink+.21*lead);
+    float lower = mix(-aperture*.945+.047*u, seam, blink-.14*lead);
+    return vec2(upper,lower)*(8.55+expression.x*1.12);
+}
+
+// Two fitted seam curves in the cropped 736 x 352 albedo. Map each
+// lid from its moving margin back to the corresponding half of the fur.
+vec3 lidAlbedo(vec3 p, vec2 q, vec2 edges, float blink) {
+    float x=q.x/10.45;
+    float u = clamp(x, -1.1, 1.1);
+    float seam = p.x < 0.
+        ? -5.57 + u*(-.855 + u*(1.492 + u*(1.428 - .646*u)))
+        : -5.21 + u*(-.598 + u*(1.066 + u*(1.565 - .475*u)));
+    float above = max(0.,q.y - edges.x);
+    float below = max(0.,edges.y - q.y);
+    float d = above-below;
+    float stretch = 1. - smoothstep(.9,1.55,abs(x));
+    float v = seam + .15*q.x + d;
+    v += above*max(0.,edges.x-seam)*.055
+       - below*max(0.,seam-edges.y)*.072;
+    // The source includes a dark tear duct. Only the short lash line
+    // follows the lid. Blend back to the adjacent fur at either end.
+    float end = smoothstep(.54,1.18,abs(x)+.12*blink);
+    v += clamp(d,-1.,1.)*(.43*blink+.63*end);
+    vec2 uv = vec2(362.+7.52*p.x,172.-7.53*mix(p.y,v,stretch));
+    vec3 lid = textureLod(lids,uv/vec2(736.,352.),.12).rgb;
+    float corner = max(end,.88*smoothstep(.50,1.1,-x)*smoothstep(.4,2.8,below));
+    vec2 fur = vec2(uv.x,156.-mix(5.3,2.35,smoothstep(.6,1.2,-x))*p.y);
+    vec3 bridge = textureLod(lids,fur/vec2(736.,352.),.25).rgb;
+    float fade = corner*(.63+.32*blink)*(1.-smoothstep(9.,17.,abs(q.y)));
+    return mix(lid,bridge,fade);
+}
+
+vec3 lidNormal(vec3 p, vec2 q) {
+    vec3 cap = vec3(sign(p.x)*(.28+.016*q.x), -.155+.025*p.y, 1.);
+    return normalize(uFaceFrame*vec3(.83205*cap.x+.5547, cap.y,-.5547*cap.x+.83205));
+}
+`;
+
+export const faceGLSL = lidGLSL + /* glsl */ `
 float catNoise(vec2 p) {
     vec3 q = fract(p.xyx*vec3(.1031,.1030,.0973));
     q += dot(q, q.yzx+33.33);
     return fract((q.x+q.y)*q.z);
 }
 
-// Two fitted seam curves in the cropped 736 x 352 albedo. Map each
-// lid from its moving margin back to the corresponding half of the fur.
-vec3 lidAlbedo(vec3 p, vec2 q, float x, float upper, float lower) {
-    float u = clamp(x, -1.1, 1.1);
-    float seam = p.x < 0.
-        ? -5.57 + u*(-.855 + u*(1.492 + u*(1.428 - .646*u)))
-        : -5.21 + u*(-.598 + u*(1.066 + u*(1.565 - .475*u)));
-    float above = max(0.,q.y - upper*8.55);
-    float below = max(0.,lower*8.55 - q.y);
-    float stretch = 1. - smoothstep(.9,1.55,abs(x));
-    float v = seam + .15*q.x + above - below;
-    v += above*max(0.,upper*8.55-seam)*.055
-       - below*max(0.,seam-lower*8.55)*.072;
-    vec2 uv = (vec2(362.,172.) + vec2(7.52*p.x, -7.53*mix(p.y,v,stretch)))/vec2(736.,352.);
-    return texture(lids,uv,-.32).rgb;
-}
-
 vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float shadow) {
     float side = sign(p.x);
-    float x = q.x/10.45;
-    float y = q.y/(8.55+expression.x*1.12);
+    float x = q.x/(10.45-.94*blink);
+    float height = 8.55+expression.x*1.12;
+    float y = q.y/height;
     float socket = length(q/vec2(10.45,8.8));
-    float coverage = 1.-smoothstep(1.10,1.58,socket);
+    float duct = smoothstep(.46,1.12,-x)*(1.-smoothstep(7.,13.,abs(q.y)));
+    float coverage = 1.-smoothstep(1.10+.20*duct,1.58,socket);
     if (coverage <= 0.) return lit;
 
-    // Keep the eye corners anchored. The upper lid covers more of the
-    // cornea than the lower lid, and both meet on a single tapered curve.
-    float u = clamp(x,-1.,1.);
-    float aperture = pow(max(0.,1.-u*u),.51+.18*blink);
-    float seam = -.265 + .135*u*u - .02*u + .067*u*u*u;
-    float upper = mix(aperture*(.752+.09*u*u)+.047*u, seam, blink);
-    float lower = mix(-aperture*.945+.047*u, seam, blink);
-    upper+=expression.x*.14*aperture*(1.-blink);
+    vec2 edges = margins(x,blink);
+    float upper=edges.x/height,lower=edges.y/height;
     float margin = min(upper-y,y-lower);
     float exposure = min(1.-abs(x),margin);
     float aa = clamp(.52*fwidth(exposure),.019,.085);
-    vec3 albedo = lidAlbedo(p,q,x,upper,lower);
-    vec3 cap = vec3(side*(.28+.016*q.x), -.155+.025*p.y, 1.);
-    vec3 lidNormal = normalize(uFaceFrame*vec3(.83205*cap.x+.5547, cap.y,
-                                               -.5547*cap.x+.83205));
-    vec3 lid = illuminate(albedo,world,lidNormal,view,shadow,0.);
+    vec3 albedo = lidAlbedo(p,q,edges,blink);
+    vec3 lid = illuminate(albedo,world,lidNormal(p,q),view,shadow,0.);
     vec3 skin = mix(lit,lid,coverage);
     if (exposure <= -aa || blink >= 1.) return skin;
     vec2 uv = vec2((q.x+.64)*side, p.y-.30-.20*side) / 9.5 - expression.zw;
@@ -98,7 +131,7 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
     float pupil = 1.-smoothstep(.77,1.09,slit+.33*fibre);
     pigment *= .81+.19*smoothstep(.9,1.68,slit+.45*fibre);
     pigment = mix(pigment, vec3(.036,.027,.022), pupil);
-    pigment *= .58+.42*smoothstep(.035,.56,upper-y);
+    pigment *= .66+.34*smoothstep(.035,.49,upper-y);
 
     vec3 sphere = p-vec3(side*23.65,1.50,-12.);
     vec3 n = normalize(uFaceFrame*vec3(.83205*sphere.x+.5547*sphere.z, sphere.y,
@@ -127,14 +160,18 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
                   gleam*smoothstep(.05,.47,dot(n,view)) + .28*fresnel);
     gloss+=expression.x*vec3(.93,.87,.80)*
       (1.-smoothstep(.065,.17,length((uv-vec2(-.29,.34))*vec2(1.5,.72))));
-    pigment += gloss * smoothstep(-.045,.16,upper-y) * (1.-.8*blink);
+    // A thin reflected strip remains on the exposed tear film until
+    // the upper lid passes it. Keep the pupil round behind the lids.
+    float film = 1.-smoothstep(.025,.143,length(vec2((q.x*side+2.7)/10.,(upper-y-.15)*1.7)));
+    gloss+=vec3(.37,.40,.43)*film*smoothstep(.12,.54,blink);
+    pigment += gloss * smoothstep(-.045,.16,upper-y) * (1.-.42*blink);
 
     // The wet edge and catchlights are clipped to the exposed cornea.
     // Its margin tapers to zero as the two furred lids meet.
     float wet = 1.-smoothstep(.012,.063,abs(y-lower-.056));
     vec3 rim = vec3(.105,.064,.049) + vec3(.09,.047,.035)*smoothstep(.77,1.,-x);
-    float contact = smoothstep(.0,.13,upper-lower);
-    float border = mix(.079,.112,smoothstep(-.15,.12,y-(upper+lower)*.5));
+    float contact = smoothstep(.0,.29,upper-lower);
+    float border = mix(.060,.094,smoothstep(-.15,.12,y-(upper+lower)*.5))*(1.-.65*blink);
     vec3 eye = mix(rim,pigment,smoothstep(border-aa,border+aa,exposure));
     eye += vec3(.205,.173,.144)*wet*(1.-smoothstep(.32,1.,abs(x))) *
            (1.-blink)*smoothstep(-.01,.39,upper-y);

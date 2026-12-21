@@ -71,6 +71,7 @@ export async function createRenderer(canvas){
   const fringe=program(g,shader.fringeVS,shader.hairFS)
   const prime=program(g,shader.primeVS,shader.depth,['rootColor','rootTuft'])
   const fur=program(g,shader.hairVS,shader.hairFS)
+  const lidFur=program(g,shader.lidVS,shader.hairFS)
   const vibrissa=program(g,shader.whiskerVS,shader.whiskerFS)
   const [{instance},mesh,coat,oak,garden,folds,normals,lids,shoulders,paws]=await jobs
   const wasm=instance.exports, heap=wasm.memory.buffer
@@ -204,6 +205,9 @@ export async function createRenderer(canvas){
   }
   g.disableVertexAttribArray(2) // UV is only used by the initial pass
   for(let i=0;i<6;i++)g.vertexAttribDivisor(i,1)
+  const lidCount=wasm.lidCount()
+  const shortHair=vao(new Uint8Array(heap,wasm.lidRoots(),lidCount*16),16,[
+    [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_BYTE,6,true],[2,g.SHORT,8],[4,g.UNSIGNED_BYTE,12,true]],1)
   const lines=whiskers()
   const whisker=vao(lines,40,[[3,g.FLOAT,0],[3,g.FLOAT,12],[3,g.FLOAT,24],[1,g.FLOAT,36]],1)
   const indexed=()=>g.drawElements(g.TRIANGLES,count,g.UNSIGNED_SHORT,0)
@@ -303,6 +307,7 @@ export async function createRenderer(canvas){
     if(!dance&&roll.correction)wasm.relax(corrections,roll.correction)
     if(dance&&dance.turning>1e-6)wasm.pivot(cos(dance.spin),sin(dance.spin),.078)
     u.jaw=(dance?.jaw||0)*maxJawAngle
+    u.tongueCurl=dance?.tongue||0
     if(u.jaw)wasm.jaw(cos(u.jaw),sin(u.jaw))
     u.head=skeleton.subarray(64,80)
     for(let j=0;j<3;j++)u.uFaceFrame.set(u.head.subarray(4*j,4*j+3),j*3)
@@ -370,6 +375,9 @@ export async function createRenderer(canvas){
     fringe(u)
     g.depthMask(false)
     g.drawArraysInstanced(g.TRIANGLE_STRIP,0,8,downCount)
+    g.bindVertexArray(shortHair)
+    lidFur(u)
+    g.drawArraysInstanced(g.TRIANGLE_STRIP,0,6,lidCount)
     g.depthMask(true)
     g.bindVertexArray(whisker)
     vibrissa(u)
