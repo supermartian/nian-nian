@@ -4,6 +4,7 @@ import {closure} from './blink.js'
 import {BellyRoll} from './roll.js'
 import {danceAt,DanceTransition} from './dance.js'
 import {soundtrack} from './music.js'
+import {attachXR,nextFrame} from './xr.js'
 
 const $=id=>document.getElementById(id)
 const canvas=$('stage'), status=$('status')
@@ -320,7 +321,7 @@ function frame(ms){
     scene[key]+=d*smooth(17)
   }
   // Reduce fill on sustained slow frames; retain a stable prefix of the same roots.
-  if(previous&&!scene.retro&&!document.hidden&&scene.t>1.2){
+  if(previous&&!scene.retro&&!scene.xr&&!document.hidden&&scene.t>1.2){
     spent+=dt
     if(++frameCount===36){
       const ms=spent/36*1000
@@ -334,7 +335,7 @@ function frame(ms){
   if(onFur&&time-strokeTime>.6&&time-lastHeart>.8)heart(scene.touch.x,scene.touch.y)
   scene.reframe=false
   previous=time
-  requestAnimationFrame(frame)
+  nextFrame(frame)
 }
 
 try{
@@ -347,6 +348,7 @@ try{
   fit()
   if(new URLSearchParams(location.search).get('dance')==='1')setDance(true,true)
   frame(performance.now())
+  attachXR(canvas,renderer,scene)
 }catch(error){
   console.error(error)
   document.body.classList.remove('ready')

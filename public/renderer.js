@@ -318,6 +318,7 @@ export async function createRenderer(canvas){
       if(dance.flash)shine??=sparkPass(g,program,u)
       danceCamera(u,dance,w,h,s.fit,s.shift)
     }
+    if(s.xr)s.xr.aim(u)
     // Keep the lens still when the foremost paw retracts. Its motion
     // affects the rendered skin and picking, never the camera fit.
     reflex.step(s.dt,wasm,s.reduced)
@@ -329,7 +330,7 @@ export async function createRenderer(canvas){
       else u.brush[3]*=.65
       u.stroke=add(u.right.map(x=>x*s.touch.dx),u.up,-s.touch.dy)
     }else u.brush[3]=min(pet,u.brush[3])
-    if(s.retro&&retro){
+    if(!s.xr&&s.retro&&retro){
       retro(w,h,dance?.flash&&shine)
       return !!hit
     }
@@ -347,6 +348,7 @@ export async function createRenderer(canvas){
       indexed()
       if(i){g.activeTexture(g.TEXTURE0+unit);g.generateMipmap(tex)}
     }
+    if(s.xr){s.xr.views(u,cat,hit);return !!hit}
     drawRoom(w,h)
     g.bindFramebuffer(g.FRAMEBUFFER,null)
     g.viewport(0,0,w,h)
@@ -355,6 +357,9 @@ export async function createRenderer(canvas){
     g.bindVertexArray(null)
     background(u)
     g.drawArrays(g.TRIANGLES,0,3)
+    cat()
+    // The cat alone. WebXR paints it once per eye over passthrough.
+    function cat(){
     g.enable(g.DEPTH_TEST)
     g.bindVertexArray(main)
     base(u)
@@ -385,6 +390,7 @@ export async function createRenderer(canvas){
     g.disable(g.BLEND)
     g.bindVertexArray(null)
     if(dance?.flash)shine()
+    }
     return !!hit
   }
   return {draw,pick,prepareRetro,strandStep,release:()=>reflex.release()}
