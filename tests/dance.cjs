@@ -41,6 +41,17 @@ async function raster(page){
       }
       const first=frame(danceAt(0),retro),repeat=frame(danceAt(duration),retro)
       if(!first.every((v,i)=>v===repeat[i]))throw Error('Dance did not loop')
+      // Compare the same head transform with and without the jaw morph.
+      const laugh=danceAt(58/30)
+      const open=frame(laugh,retro),closed=frame({...laugh,smile:[0,0,0]},retro)
+      let cavity=0,tongue=0
+      for(let y=245;y<302;y++)for(let x=368;x<460;x++){
+        const i=4*((539-y)*828+x)
+        if(closed[i+1]-open[i+1]<40)continue
+        if(open[i]<95&&open[i+1]<55)cavity++
+        if(open[i]>110&&open[i]-open[i+1]>45&&open[i+1]<125)tongue++
+      }
+      if(cavity<100||tongue<30)throw Error('Missing smile '+JSON.stringify({retro,cavity,tongue}))
       const back=frame(danceAt(141/30),retro)
       if(back.filter((v,i)=>Math.abs(v-first[i])>20).length<30000)throw Error('Missing turn')
     }

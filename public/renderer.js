@@ -300,6 +300,8 @@ export async function createRenderer(canvas){
     // Loaf corrections are in world coordinates. Release them as the
     // wrists unfold, before the animal turns onto its flank.
     wasm.skin(blink,weights[0],weights[1]*(1-roll.unfold))
+    u.smile=dance?dance.smile:[0,0,0]
+    if(u.smile[0]||u.smile[1])wasm.smile(u.smile[0],u.smile[1])
     if(!dance&&roll.correction)wasm.relax(corrections,roll.correction)
     if(dance&&dance.turning>1e-6)wasm.pivot(cos(dance.spin),sin(dance.spin),.078)
     u.head=skeleton.subarray(64,80)

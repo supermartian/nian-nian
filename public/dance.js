@@ -50,6 +50,21 @@ const portrait=[
   [212,0,0,0,47,-12,0]
 ]
 
+// Frame, jaw opening, cheek lift, eye squeeze. Follow the paw contacts
+// of this score. The eyes reopen before the smile fades on the head tilt.
+const smiles=[
+  [0,0,0,0],[3,.47,.12,0],[8,.67,.27,0],[13,.58,.26,0],[17,.07,.08,0],[20,0,0,0],
+  [45,0,0,0],[48,.10,.18,.04],[51,.47,.71,.78],[53,.84,.94,1],
+  [58,1,1,1],[63,.85,.97,1],[69,.97,1,1],[72,.90,.94,.96],[75,.84,.83,.42],
+  [79,.79,.72,0],[84,.66,.60,0],[90,.78,.71,0],[98,.71,.59,0],
+  [103,.26,.23,0],[106,.18,.12,0],[110,.56,.46,.02],
+  [113,.90,.91,.72],[115,.97,1,1],[118,.72,.98,1],[121,.14,.59,.89],
+  [125,.04,.08,.04],[129,0,0,0],[148,0,0,0],[154,.20,.08,0],
+  [161,.16,.09,0],[166,.25,.18,.07],[170,.54,.74,.78],[173,.79,.98,1],
+  [176,.87,1,1],[180,.48,.79,.88],[184,.20,.29,.20],[188,.38,.27,0],
+  [194,.54,.41,0],[199,.32,.28,0],[206,0,0,0],[212,0,0,0]
+]
+
 // Lateral transfer of the rib cage, vertical bounce, tail sweep and
 // unwrapped rotation. A single turn takes just over half a second.
 const body=[
@@ -112,7 +127,9 @@ export const flashes=[
 ]
 export function danceAt(seconds,progress=1){
   const f=(seconds%duration)*30
-  const [x,y,pan,chin,cant,blink]=sample(portrait,f)
+  const [x,y,pan,chin,cant,lids]=sample(portrait,f)
+  const [jaw,cheek,squeeze]=sample(smiles,f)
+  const blink=lids+(1-lids)*squeeze
   const [shift,lift,sweep,angle]=sample(body,f)
   const spin=angle*rad
   const turning=sin(-spin/2)
@@ -121,7 +138,8 @@ export function danceAt(seconds,progress=1){
   // Plant the haunches before placing the forepaws for the first step.
   const seat=smooth(0,.64,progress)
   const blend=smooth(.24,1,progress),view=smooth(0,1,progress)
-  return {progress,seat,blend,view,f,x,y,pan:pan*rad,chin:(chin+6)*rad,cant:cant*rad,blink,shift,lift,sweep,spin,
+  return {progress,seat,blend,view,f,x,y,pan:pan*rad,chin:(chin+6+10*jaw)*rad,cant:cant*rad,blink,shift,lift,sweep,spin,
+    smile:[jaw*blend,cheek*blend,squeeze*blend],
     turning,paws,tailArc:sample(curl,f),flash:flash&&[flash[1],flash[2],f-flash[0]+(flash[0]===0?2:0),flash[3]*rad],
     expression:[blend,1-.38*blink,-.40*pan*rad*blend,(.035+.12*blink)*blend]}
 }

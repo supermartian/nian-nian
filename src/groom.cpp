@@ -77,10 +77,30 @@ inline float sine(float x){ // low amplitude hair whorls
  x=x*.159154943f; x-=__builtin_floorf(x+.5f);return x*(8.f-16.f*absf(x));
 }
 
+// Sparse facial controls in the same eye-centred frame as face.js.
+// The chin follows the mandible while both whisker pads lift outwards.
+struct Muzzle { unsigned index; float jaw,cheek,lip; };
+static Muzzle muzzle[4096];
+static unsigned muzzleCount;
+API(smile) void smile(float open,float lift){
+ const Matrix &h=bones[4];
+ const V side=h.x*.83205f-h.z*.55470f,forward=h.x*.55470f+h.z*.83205f;
+ const V lower=(h.y*(-.018f)+forward*(-.0036f))*open;
+ const V raise=(h.y*.0056f+forward*.0020f)*lift;
+ const V spread=side*(.0025f*lift);
+ for(unsigned k=0;k<muzzleCount;k++){
+   const auto &m=muzzle[k];
+   auto &o=output[m.index];
+   o.p+=lower*m.jaw+raise*absf(m.cheek)+spread*m.cheek;
+   o.flow[3]*=1.f-m.lip*sat(4.f*open);
+ }
+}
+
 API(init) float init(int count){
  if(!model.count || !model.indices || model.indices%3 || model.count>capacity ||
     model.indices>3*tris || count<0 || count>maximum)return -1;
  indices=(U*)(model.vertices+model.count);
+ muzzleCount=0;
  for(unsigned i=0;i<model.count;i++){
    auto &s=model.vertices[i];auto &r=bind[i];
    r.p=V{float(s.p[0]),float(s.p[1]),float(s.p[2]),0}*(1/60000.f);
@@ -103,6 +123,17 @@ API(init) float init(int count){
    // the iris vertically. Fit a smooth cap to the brow and cheek planes.
    float u=absf(lateral)-.0255f, v=y-.35355f;
    float depth=(x-.2163f)*.5547f+(z-.0842f)*.83205f;
+   if(depth>-.035f && v<-.008f && v>-.071f && absf(lateral)<.045f){
+     const float a=absf(lateral)*1000.f, y=v*1000.f, z=depth*1000.f;
+     const float jaw=S(-38.f,-45.f,y+.12f*a)*S(33.f,10.f,a)*S(-35.f,3.f,z);
+     const float cheek=S(1.f,12.f,a)*S(45.f,24.f,a)*S(-20.f,7.f,z)
+                     *S(-8.f,-27.f,y)*S(-45.f,-35.f,y);
+     const float lip=S(23.f,16.f,a)*S(-32.f,-38.f,y)*S(-53.f,-45.f,y)*S(-5.f,6.f,z);
+     if(jaw+cheek+lip>0){
+       if(muzzleCount>=4096)return -1;
+       muzzle[muzzleCount++]={i,jaw,lateral<0?-cheek:cheek,lip};
+     }
+   }
    float cap=.00295f-.28f*u+.155f*v-8.f*u*u-3.f*v*v;
    float zone=S(2.25f,.73f,sq(u/.012f)+sq((v-.15f*u)/.0105f))*S(-.015f,-.009f,depth);
    float lidDepth=zone*(cap-depth);
