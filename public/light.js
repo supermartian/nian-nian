@@ -376,14 +376,11 @@ layout(location=1) in vec3 mid;
 layout(location=2) in vec3 endPoint;
 layout(location=3) in float radius;
 uniform mat4 head;
-uniform vec3 smile;
 out float alpha;
 void main(){
   float t=float(gl_VertexID>>1)/18., side=float((gl_VertexID&1)*2-1);
   vec3 a=mix(start,mid,t), b=mix(mid,endPoint,t);
-  vec3 curve=mix(a,b,t);
-  if(start.y<.35)curve.y+=smile.y*(.005+.009*t);
-  vec3 p=(head*vec4(curve,1.)).xyz;
+  vec3 p=(head*vec4(mix(a,b,t),1.)).xyz;
   // Whisker tips flex against the floor as the cheek rolls onto it.
   p.y=.5*(p.y+sqrt(p.y*p.y+.000024))+.0002;
   vec3 u=normalize(cross(mat3(head)*(b-a),eye-p));

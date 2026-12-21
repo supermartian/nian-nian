@@ -1,7 +1,8 @@
 // Separate low-poly pass. Only the skeleton, contact point, camera and room
 // coordinates are shared with the strand renderer.
 import {pre,view,samples,quad,depth} from './light.js'
-import {bareGLSL,mouthGLSL} from './face.js'
+import {bareGLSL} from './face.js'
+import {lowLip,splitLip,mouthPass} from './jaw.js'
 import {interior} from './room.js'
 
 const raster=pre+view+`
@@ -35,7 +36,7 @@ layout(location=0) in vec3 ids;
 layout(location=1) in vec3 bindPoint;
 layout(location=2) in vec2 st;
 uniform sampler2DShadow catShadow;
-out vec3 rest,shade,world;
+out vec3 rest,shade;
 out vec2 uv;
 void main(){
   ivec3 j=ivec3(ids);
@@ -58,16 +59,15 @@ void main(){
   // the fragment stage to cancel WebGL's perspective correction.
   shade=floor(gain*128.+.5)*clip.w;
   rest=bindPoint*(clip.w/60000.);
-  world=p*clip.w;
   uv=st*clip.w;
   gl_Position=clip;
 }`
 
-const bodyFS=pre+bareGLSL+mouthGLSL+`
+const bodyFS=pre+bareGLSL+`
 uniform sampler2D furMap;
 uniform float shut;
 uniform vec4 expression;
-in vec3 rest,shade,world;
+in vec3 rest,shade;
 in vec2 uv;
 out vec4 pixel;
 
@@ -83,7 +83,7 @@ vec3 features(vec3 r,vec3 coat){
     float blink=floor(5.*shut+.5)/5.;
     e.y*=1.-.12*expression.x;
     float arch=sqrt(max(0.,1.-e.x*e.x));
-    float seam=mix(-.21+.21*e.x*e.x,.12-.22*e.x*e.x+.12*e.x,smile.z);
+    float seam=-.21+.21*e.x*e.x;
     float upper=mix(arch*.89,seam,blink),lower=mix(-arch,seam,blink);
     float margin=min(upper-e.y,e.y-lower);
     if(abs(e.x)<=1.&&margin>-.13){
@@ -100,7 +100,7 @@ vec3 features(vec3 r,vec3 coat){
     float x=abs(p.x-.35);
     float nose=max(-p.y-36.+1.18*x,p.y+24.8);
     if(nose<.75)return nose>-.95?ink:vec3(.71,.35,.31);
-    if((abs(p.y+38.+.32*x)<.9&&x<15.)||(x<1.1&&p.y> -38.))return ink;
+    if(x<1.1&&p.y> -38.)return ink;
   }
   return coat;
 }
@@ -109,7 +109,6 @@ void main(){
   vec3 r=rest*gl_FragCoord.w;
   vec3 c=texture(furMap,st).rgb;
   if(r.x>.11&&r.y>.28)c=features(r,c);
-  if(smile.x>0.&&r.y<.325&&r.y>.292&&r.z>.052)c=mouth(world*gl_FragCoord.w,c,true);
   vec3 texel=floor(c*31.+.5);
   vec3 light8=clamp(floor(shade*gl_FragCoord.w+.5),0.,255.);
   pixel=vec4(floor(texel*light8/16.)/255.,1.);
@@ -153,13 +152,10 @@ layout(location=0) in vec3 base;
 layout(location=1) in vec3 middle;
 layout(location=2) in vec3 tip;
 uniform mat4 head;
-uniform vec3 smile;
 out vec3 shade;
 void main(){
   float t=float(gl_VertexID)*.27;
-  vec3 curve=mix(mix(base,middle,t),mix(middle,tip,t),t);
-  if(base.y<.35)curve.y+=smile.y*(.005+.009*t);
-  vec3 p=(head*vec4(curve,1.)).xyz;
+  vec3 p=(head*vec4(mix(mix(base,middle,t),mix(middle,tip,t),t),1.)).xyz;
   p.y=max(p.y,.001);
   vec4 clip=snap(p);
   clip.xy+=grid.zw*clip.w;
@@ -290,8 +286,10 @@ function padFaces(data){
   return new Uint16Array(indices)
 }
 
-export function makeRetro(g,{program,vao,target,texture,u,pawsVAO,padData,lines},mesh,atlas){
+export function makeRetro(g,{program,vao,target,texture,u,pawsVAO,padData,lines,lowFirst},mesh,atlas){
   const cat=program(g,bodyVS,bodyFS), shadow=program(g,shadowVS,depth)
+  splitLip(new Uint16Array(mesh),lowLip,lowFirst,6)
+  const mouth=mouthPass(g,{program,vao,u},lowFirst,raster+silhouette,true)
   const room=program(g,roomVS,roomFS),present=program(g,quad,presentFS)
   const pads=program(g,padVS,shadedFS), whisker=program(g,whiskerVS,shadedFS)
   const model=facets(mesh), body=vao(model,16,[
@@ -365,6 +363,7 @@ export function makeRetro(g,{program,vao,target,texture,u,pawsVAO,padData,lines}
     g.bindVertexArray(body)
     cat(u)
     g.drawArrays(g.TRIANGLES,0,model.length/8)
+    mouth()
     g.bindVertexArray(feet)
     pads(u)
     g.drawElements(g.TRIANGLES,padsLow.length,g.UNSIGNED_SHORT,0)

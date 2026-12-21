@@ -30,13 +30,13 @@
 
 ### 跳舞
 
-[![黏黏闭眼笑、歪头点地，在客厅里转一圈](preview/dance.webp)](https://niannian-cat.pages.dev/?dance=1)
+[![黏黏眯眼、微微张嘴，歪头点地后在客厅里转一圈](preview/dance.webp)](https://niannian-cat.pages.dev/?dance=1)
 
 点 **跳舞** 或按 `5`，黏黏在原客厅里坐稳、抬头，前爪先后就位。镜头用约 1.05 秒移到正前方俯拍，跳舞期间锁定。再点一次恢复之前的姿势、角度和缩放，也可以直接选另一个姿势。转圈途中切换时，黏黏会顺势转完再接下个动作。
 
 音乐用 0.24 秒淡入、0.32 秒淡出，点喇叭可随时静音或恢复。直接打开[原版舞蹈](https://niannian-cat.pages.dev/?dance=1)或 [PS1 版舞蹈](https://niannian-cat.pages.dev/?dance=1&style=ps1)时默认静音。
 
-笑容参考 [Sailia 的猫咪舞蹈视频](https://x.com/sailiacts/status/2134819415875334388)，按原舞曲节拍重新编排。黏黏先睁眼微张嘴，前爪点地时眯眼笑，歪头时先睁眼再收起笑容。两种画面共用下颌、脸颊和眼睑的动画曲线。
+黏黏在前爪点地和歪头时眯眼，转身前合嘴。眯眼参考了 [Sailia 的舞蹈视频](https://x.com/sailiacts/status/2134819415875334388)，张嘴动作参考了[小猫抬头叫](https://tenor.com/view/kittens-meow-kitty-adorable-cute-gif-15622537)和[歪头轻叫](https://tenor.com/view/cat-kitten-meow-meowing-small-gif-204026436300598289)的实拍。[口腔网格](public/jaw.js)沿原来的唇缝分开，上唇和胡须留在原位，下巴向下、向后转。开口稍大时能看到下唇内侧的舌尖。原版和 PS1 版共用下颌和眼睑的动画曲线。
 
 [动作时间表](public/dance.js)按参考视频的 30 帧/秒、212 帧编排歪头、眯眼、交替点地和甩尾。[Wasm SIMD](src/groom.cpp)在蒙皮后旋转身体和毛流，客厅与窗光保持原位。开场和九次点地的[蓝白星闪](public/spark.js)按参考画面坐标适配屏幕，拍照时一起保存。开启音乐后，[播放时钟](public/music.js)与参考视频的 7.07 秒音轨同步。
 

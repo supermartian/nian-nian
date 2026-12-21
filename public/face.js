@@ -24,70 +24,16 @@ float bare(vec3 rest) {
 }
 `;
 
-// Evaluate the lip line on the moving jaw in head space. The upper lip
-// follows the two pads, while the tongue sits behind the lower rim.
-export const mouthGLSL = /* glsl */ `
-uniform vec3 smile;
-uniform mat4 head;
+export const faceGLSL = /* glsl */ `
+uniform mat3 uFaceFrame;
+uniform sampler2D lids;
+uniform vec4 expression;
 
 float catNoise(vec2 p) {
     vec3 q = fract(p.xyx*vec3(.1031,.1030,.0973));
     q += dot(q, q.yzx+33.33);
     return fract((q.x+q.y)*q.z);
 }
-
-vec3 mouth(vec3 world, vec3 coat, bool retro) {
-    vec3 p=catFacePoint(transpose(mat3(head))*(world-head[3].xyz));
-    float jaw=smile.x, lift=smile.y;
-    float width=8.+6.*lift+3.5*jaw;
-    float x=(p.x-.35)/width, a=abs(x);
-    if (p.z< -6. || abs(p.x)>27. || p.y> -32.) return coat;
-    // The scan has a painted crease between the closed lips. Cover the
-    // stretched ends of that crease with short, downward-swept chin fur.
-    if (!retro) {
-        float chin=smoothstep(-6.,3.,p.z)*smoothstep(33.,42.,-p.y);
-        chin*=1.-smoothstep(15.,27.,abs(p.x));
-        vec2 sweep=vec2(8.*p.x+.054*p.x*p.y,1.92*p.y-.61*abs(p.x));
-        float fibre=catNoise(floor(sweep))+.6*catNoise(floor(sweep*1.65));
-        vec3 cream=vec3(.76,.704,.665)+.079*(fibre-.8)-.0017*p.x;
-        cream*=1.-.13*smoothstep(57.,71.,-p.y);
-        coat=mix(coat,cream,.82*chin*smoothstep(.11,.52,jaw));
-    }
-    float u=min(a,1.);
-    float top=-38.7+lift*(.9+1.8*u*u)-2.45*sin(u*3.14159);
-    float bulge=max(0.,1.-x*x);
-    float bottom=-38.7+lift*(.9+2.15*a*a)-(20.8*jaw+1.25*lift)*bulge;
-    float opening=max(0.,top-bottom);
-    float down=top-p.y;
-    float edge=min(down,opening-down);
-    if(a>1.)edge=-length(vec2((a-1.)*width,down));
-    float aa=retro?.85:clamp(.57*fwidth(edge),.52,1.4);
-    float visible=smoothstep(.015,.17,jaw);
-    float rim=smoothstep(-1.65-aa,.15+aa,edge)*visible;
-    vec3 lip=mix(vec3(.31,.14,.132),vec3(.46,.24,.212),smoothstep(3.,18.,down));
-    vec3 throat=mix(vec3(.132,.039,.043),vec3(.41,.165,.174),smoothstep(0.,17.,down));
-    // Rounded tongue, a shallow central furrow and two wet side margins.
-    float height=(-38.7+.9*lift-p.y)/max(.1,jaw);
-    float tongue=height-6.-25.*x*x;
-    vec2 glint=vec2((a-.34)*width,height-15.8);
-    float wet=1.-smoothstep(.10,1.28,length(glint*vec2(1.5,.9)));
-    vec3 pink=mix(vec3(.31,.108,.119),vec3(.72,.36,.37),smoothstep(5.,20.,height));
-    pink+=.27*wet-.052*exp(-180.*x*x)*(1.-smoothstep(11.,19.,height));
-    if(!retro)pink+=.042*(catNoise(floor(p.xy*3.))-.5);
-    vec3 inside=mix(throat,pink,smoothstep(-1.,3.,tongue));
-    float tooth=1.03-abs((a-.55)*width)-.48*down;
-    inside=mix(inside,vec3(.76,.586,.51),smoothstep(-aa,aa,tooth)*smoothstep(.66,.95,jaw));
-    inside*=.74+.26*smoothstep(0.,3.,edge);
-    vec3 color=mix(lip,inside,smoothstep(-aa,aa+.6,edge));
-    float shade=smoothstep(-3.8,0.,edge)*visible;
-    return mix(coat*(1.-shade*.48),color,rim);
-}
-`;
-
-export const faceGLSL = mouthGLSL + /* glsl */ `
-uniform mat3 uFaceFrame;
-uniform sampler2D lids;
-uniform vec4 expression;
 
 // Two fitted seam curves in the cropped 736 x 352 albedo. Map each
 // lid from its moving margin back to the corresponding half of the fur.
@@ -119,11 +65,9 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
     float u = clamp(x,-1.,1.);
     float aperture = pow(max(0.,1.-u*u),.51+.18*blink);
     float seam = -.265 + .135*u*u - .02*u + .067*u*u*u;
-    seam=mix(seam,.12-.22*u*u+.12*u,smile.z);
     float upper = mix(aperture*(.752+.09*u*u)+.047*u, seam, blink);
     float lower = mix(-aperture*.945+.047*u, seam, blink);
-    upper+=expression.x*(.19*aperture*(1.-blink)-.39*u*blink*(1.-smile.z));
-    lower-=expression.x*.19*u*blink*(1.-smile.z);
+    upper+=expression.x*.14*aperture*(1.-blink);
     float margin = min(upper-y,y-lower);
     float exposure = min(1.-abs(x),margin);
     float aa = clamp(.52*fwidth(exposure),.019,.085);
@@ -198,8 +142,6 @@ vec3 catEye(vec3 p, vec2 q, vec3 view, vec3 lit, float blink, vec3 world, float 
 }
 
 vec3 face(vec3 rest, vec3 normal, vec3 view, vec3 lit, float blink, vec3 world, float shadow) {
-    if (smile.x>0. && rest.y<.325 && rest.y>.292 && rest.z>.052)
-        lit=mouth(world,lit,false);
     if (rest.y < .312 || rest.y > .373 || rest.z < .041) return lit;
     vec3 p = catFacePoint(rest);
     if (p.z < -14. || abs(p.x)>43.) return lit;

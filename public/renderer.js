@@ -1,4 +1,5 @@
 import {danceCamera} from './dance.js'
+import {installJaw,maxJawAngle,mouthPass} from './jaw.js'
 import {sparkPass} from './spark.js'
 import {PawReflex} from './reflex.js'
 import {pose} from './pose.js'
@@ -80,12 +81,10 @@ export async function createRenderer(canvas){
   if(!Number.isInteger(corrections)||corrections>vertices||paws.byteLength!==soleMap+512*128||
     mesh.byteLength!==8+20*vertices+2*count||[folds,normals].some(b=>b.byteLength!==6*vertices))
     throw Error('模型版本不匹配')
-  new Uint8Array(heap,wasm.mesh()).set(new Uint8Array(mesh))
-  new Uint8Array(heap,wasm.fold()).set(new Uint8Array(folds))
-  new Uint8Array(heap,wasm.normal()).set(new Uint8Array(normals))
+  const {skin,faces,slots,lowFirst}=installJaw(wasm,mesh,folds,normals)
   new Uint8Array(heap,wasm.shoulder()).set(new Uint8Array(shoulders))
   const skeleton=new Float32Array(heap,wasm.rig(),30*16)
-  const rows=Math.ceil(vertices/256)
+  const rows=Math.ceil(slots/256)
   const data=new Float32Array(heap,wasm.samples(),768*4*rows)
   const contact=new Float32Array(heap,wasm.contact(),3)
   if(wasm.init(areaLimit)<=0)throw Error('毛发采样失败')
@@ -122,8 +121,8 @@ export async function createRenderer(canvas){
   g.texSubImage2D(tex,0,0,0,512,128,g.RED,g.UNSIGNED_BYTE,new Uint8Array(paws,soleMap))
   texture(2,[768,rows],g.RGBA32F,g.NEAREST)
   const origins=texture(3,[256,256],g.RGBA32F,g.NEAREST)
-  const rest=new Float32Array(256*256*4), packed=new Int16Array(mesh,8,vertices*10)
-  for(let i=0;i<vertices;i++)for(let j=0;j<3;j++)rest[4*i+j]=packed[10*i+j]/60000
+  const rest=new Float32Array(256*256*4), packed=new Int16Array(heap,skin.byteOffset,slots*10)
+  for(let i=0;i<slots;i++)for(let j=0;j<3;j++)rest[4*i+j]=packed[10*i+j]/60000
   g.texSubImage2D(tex,0,0,0,256,256,g.RGBA,g.FLOAT,rest)
 
   function target(unit,size,shadow){
@@ -159,9 +158,9 @@ export async function createRenderer(canvas){
     })
     return buffer
   }
-  const main=vao(new Uint8Array(mesh,8,20*vertices),20,[[3,g.SHORT,0],[2,g.UNSIGNED_SHORT,16,true]])
+  const main=vao(skin,20,[[3,g.SHORT,0],[2,g.UNSIGNED_SHORT,16,true]])
   g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer())
-  g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(mesh,8+20*vertices,count),g.STATIC_DRAW)
+  g.bufferData(g.ELEMENT_ARRAY_BUFFER,faces,g.STATIC_DRAW)
   const padData=new Uint8Array(paws,8,20*padVertices)
   const layout=[
     [3,g.UNSIGNED_SHORT,0],[2,g.UNSIGNED_SHORT,6,true],[1,g.SHORT,10],
@@ -212,12 +211,13 @@ export async function createRenderer(canvas){
     garden:9,windowLight:10,interior:11,
     brush:[0,0,0,0],stroke:[0,-.8,0],uFaceFrame:new Float32Array(9)}
   const drawRoom=makeRoom(g,{u,vao,target,furniture,sun})
+  const mouth=mouthPass(g,{program,vao,u},vertices,shader.pre+shader.view+shader.samples)
   let retro,loading,shine
   function prepareRetro(){
     // Load the optional mesh, atlas and programs together on first use.
     return loading??=Promise.all([import('./retro.js'),binary('retro.bin'),picture('retro.webp')])
       .then(([{makeRetro},mesh,atlas])=>{
-        retro=makeRetro(g,{program,vao,target,texture,u,padData,lines,
+        retro=makeRetro(g,{program,vao,target,texture,u,padData,lines,lowFirst,
           pawsVAO:()=>vao(padData,20,layout)},mesh,atlas)
       }).catch(error=>{loading=null;throw error})
   }
@@ -300,10 +300,10 @@ export async function createRenderer(canvas){
     // Loaf corrections are in world coordinates. Release them as the
     // wrists unfold, before the animal turns onto its flank.
     wasm.skin(blink,weights[0],weights[1]*(1-roll.unfold))
-    u.smile=dance?dance.smile:[0,0,0]
-    if(u.smile[0]||u.smile[1])wasm.smile(u.smile[0],u.smile[1])
     if(!dance&&roll.correction)wasm.relax(corrections,roll.correction)
     if(dance&&dance.turning>1e-6)wasm.pivot(cos(dance.spin),sin(dance.spin),.078)
+    u.jaw=(dance?.jaw||0)*maxJawAngle
+    if(u.jaw)wasm.jaw(cos(u.jaw),sin(u.jaw))
     u.head=skeleton.subarray(64,80)
     for(let j=0;j<3;j++)u.uFaceFrame.set(u.head.subarray(4*j,4*j+3),j*3)
     u.shut=blink
@@ -354,6 +354,7 @@ export async function createRenderer(canvas){
     g.bindVertexArray(main)
     base(u)
     indexed()
+    mouth()
     g.bindVertexArray(pawsVAO)
     pads(u)
     g.drawElements(g.TRIANGLES,padCount,g.UNSIGNED_SHORT,0)

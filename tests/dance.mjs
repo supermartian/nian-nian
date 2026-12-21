@@ -2,49 +2,67 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {danceAt,DanceTransition,flashes,duration} from '../public/dance.js'
 import {pose} from '../public/pose.js'
+import {lip,lowLip,maxJawAngle,installJaw,splitLip,mouthMesh} from '../public/jaw.js'
 
 const read=file=>readFileSync(new URL('../public/'+file,import.meta.url))
 const {instance:{exports:e}}=await WebAssembly.instantiate(read('groom.wasm'))
 const heap=e.memory.buffer,n=read('calico.skin').readUInt32LE()
-for(const [addr,name] of [[e.mesh(),'calico.skin'],[e.fold(),'fold.bin'],[e.normal(),'norm.bin']])
-  new Uint8Array(heap,addr,read(name).length).set(read(name))
-e.init(0)
+const binary=file=>Uint8Array.from(read(file)).buffer
+const {slots,faces,lowFirst}=installJaw(e,binary('calico.skin'),binary('fold.bin'),binary('norm.bin'))
+const low=new Uint16Array(binary('retro.bin'))
+splitLip(low,lowLip,lowFirst,6)
+assert.ok(e.init(0)>0)
 const rig=new Float32Array(heap,e.rig(),480)
-const skin=new Float32Array(heap,e.samples(),12*n)
+const skin=new Float32Array(heap,e.samples(),12*slots)
 assert.equal(duration,212/30)
 assert.deepEqual(flashes.map(k=>k[0]),[0,58,69,87,98,112,158,174,186,196])
 assert.deepEqual(danceAt(0),danceAt(duration))
-for(const frame of [58,115,175]){
+for(const frame of [58,117,175]){
   const d=danceAt(frame/30)
-  assert.equal(d.blink,1)
-  assert.ok(d.smile[0]>.8&&d.smile[1]>.95)
-  assert.deepEqual(danceAt(frame/30,0).smile,[0,0,0])
+  assert.ok(d.blink>=.85&&d.jaw>.65)
+  assert.equal(danceAt(frame/30,0).jaw,0)
 }
-for(const frame of [8,84]){
-  const d=danceAt(frame/30)
-  assert.equal(d.blink,0)
-  assert.ok(d.smile[0]>.55)
-}
-for(const frame of [0,34,141,211])assert.deepEqual(danceAt(frame/30).smile,[0,0,0])
+for(const f of [0,34,141,211])assert.equal(danceAt(f/30).jaw,0)
+for(const f of [9,85])assert.ok(danceAt(f/30).jaw>.6&&danceAt(f/30).blink===0)
 assert.ok(danceAt(71/30).cant>.3&&danceAt(114/30).cant<-.3)
-// Measure the moving chin and pads along the head's own up axis.
-const laugh=danceAt(58/30)
-rig.set(pose(0,[1,0,0,0],0,0,0,null,laugh))
-e.skin(laugh.blink,1,0)
+
+// On both skins the old edge and its copy meet at rest. The top stays
+// seated on the muzzle while the lower one follows the chin.
+const d=danceAt(115/30)
+rig.set(pose(0,[1,0,0,0],0,0,0,null,d))
+e.skin(d.blink,1,0)
 const neutral=skin.slice()
-e.smile(...laugh.smile)
-let raised=0,lowered=0,affected=0
-for(let j=0;j<skin.length;j+=12){
-  let rise=0
-  for(let k=0;k<3;k++)rise+=(skin[j+k]-neutral[j+k])*rig[68+k]
-  if(Math.abs(rise)>1e-6)affected++
-  raised=Math.max(raised,rise)
-  lowered=Math.max(lowered,-rise)
+const open=angle=>e.jaw(Math.cos(angle),Math.sin(angle))
+open(maxJawAngle)
+const xyz=(arr,i)=>arr.slice(i*12,i*12+3)
+for(const [rim,first,tri] of [[lip,n,faces],[lowLip,lowFirst,low.filter((_,i)=>i%6===0)]]){
+  for(let i=1;i<rim.length-1;i++){
+    const upper=first+i-1,lower=rim[i]
+    assert.ok(tri.includes(upper)&&tri.includes(lower))
+    assert.deepEqual(xyz(neutral,upper),xyz(neutral,lower))
+    assert.deepEqual(xyz(skin,upper),xyz(neutral,upper))
+  }
+  const {vertices,indices,start}=mouthMesh(rim,first)
+  assert.ok(vertices.every(Number.isFinite))
+  // A tongue with volume, closed even at its two poles.
+  const edges=new Map(),height=[]
+  for(let j=start;j<vertices.length/10;j++)height.push(vertices[10*j+8])
+  assert.ok(Math.max(...height)-Math.min(...height)>2)
+  for(let i=0;i<indices.length;i+=3)if(indices[i]>=start){
+    for(let j=0;j<3;j++){
+      const a=indices[i+j],b=indices[i+(j+1)%3]
+      assert.ok(a!==b&&a>=start&&a<vertices.length/10)
+      const k=Math.min(a,b)*65536+Math.max(a,b)
+      edges.set(k,(edges.get(k)||0)+1)
+    }
+  }
+  assert.ok(edges.size>0&&[...edges.values()].every(count=>count===2))
 }
-assert.ok(raised>.005&&lowered>.017&&affected>100&&affected<n*.06)
-e.skin(laugh.blink,1,0)
+const drop=xyz(neutral,42834).reduce((sum,v,i)=>sum+(v-skin[42834*12+i])*rig[68+i],0)
+assert.ok(drop>.008&&drop<.011,'Lip drop '+drop)
+e.skin(d.blink,1,0)
 assert.deepEqual(skin,neutral)
-console.log('Smile rig', {affected,raised,lowered})
+console.log('Upper lip fixed, lower lip drop (mm)',(drop*1000).toFixed(2))
 let previous=0,peak=0
 for(let frame=0;frame<212;frame++){
   const t=frame/30,d=danceAt(t)
@@ -54,10 +72,11 @@ for(let frame=0;frame<212;frame++){
   rig.set(pose(t,[1,0,0,0],0,0,0,null,d))
   assert.ok(rig.every(Number.isFinite))
   e.skin(d.blink,1,0)
-  e.smile(...d.smile)
   const before=skin.slice(0,12)
   const c=Math.cos(d.spin),s=Math.sin(d.spin),pivot=.078
   e.pivot(c,s,pivot)
+  assert.ok(d.jaw>=0&&d.jaw<=1)
+  if(d.jaw)open(d.jaw*maxJawAngle)
   // Compare the SIMD pivot against the scalar transform for position,
   // surface normal and hair direction, including each unused fourth lane.
   for(const k of [0,4,8]){
@@ -118,7 +137,7 @@ for(let kind=0;kind<4;kind++){
       if(i===63)assert.ok(rig.every((v,k)=>v===first[k]))
       else assert.ok(!d.flash)
       e.skin(.4*idle+d.blink*d.blend,weights[0],weights[1])
-      e.smile(...d.smile)
+      if(d.jaw)open(d.jaw*maxJawAngle)
       for(let j=0;j<skin.length;j+=12*13){
         if(i)maxStep=Math.max(maxStep,Math.hypot(skin[j]-prev[j],skin[j+1]-prev[j+1],skin[j+2]-prev[j+2]))
         for(let k=j;k<j+3;k++)prev[k]=skin[k]
